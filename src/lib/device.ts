@@ -1,5 +1,27 @@
 const DEVICE_KEY = "motif_device_id_v1";
 
+export type GpsState =
+  | "off"
+  | "requesting"
+  | "on"
+  | "denied"
+  | "unavailable";
+
+export function getGpsStatusMessage(state: GpsState, city: string): string {
+  switch (state) {
+    case "requesting":
+      return "Requesting your location…";
+    case "on":
+      return "Location is on. Distances and nearby resurfacing are enabled.";
+    case "denied":
+      return `Location is blocked for this site, so motif searches ${city} without distances. You can re-enable it in your browser's site settings.`;
+    case "unavailable":
+      return "Couldn't get your location. Distances and nearby resurfacing are off for now.";
+    default:
+      return "Location is off. Turn it on to see distances and nearby resurfacing.";
+  }
+}
+
 export function getOrCreateDeviceId(): string {
   try {
     const existing = localStorage.getItem(DEVICE_KEY);

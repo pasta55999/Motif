@@ -16,23 +16,38 @@ export interface VisualAtmosphere {
 function findNumbers(text: string): Array<{ value: string; start: number; end: number }> {
   const matches: Array<{ value: string; start: number; end: number }> = [];
   const numberPattern = /\d[\d,]*(?:\.\d+)?/g;
+  const currencyBefore =
+    /(?:\bAED|\bdirhams?|\bdhs?|\bUSD|\beuros?|[$€£]|د\s*\.?\s*إ)\s*$/iu;
+  const currencyAfter =
+    /^\s*(?:\bAED\b|\bdirhams?\b|\bdhs?\b|\bUSD\b|\beuros?\b|[$€£]|د\s*\.?\s*إ\b)/iu;
   let match: RegExpExecArray | null;
   while ((match = numberPattern.exec(text)) !== null) {
     const previousCharacter = text[match.index - 1];
-    const nextCharacter = text[match.index + match[0].length];
+    const end = match.index + match[0].length;
+    const nextCharacter = text[end];
     if (
-      (previousCharacter && /[\p{L}\p{N}_]/u.test(previousCharacter)) ||
-      (nextCharacter && /[\p{L}\p{N}_]/u.test(nextCharacter))
+      (previousCharacter &&
+        /[\p{L}\p{N}_]/u.test(previousCharacter) &&
+        !currencyBefore.test(text.slice(0, match.index))) ||
+      (nextCharacter &&
+        /[\p{L}\p{N}_]/u.test(nextCharacter) &&
+        !currencyAfter.test(text.slice(end)))
     ) {
       continue;
     }
     matches.push({
       value: match[0].replace(/,/g, ""),
       start: match.index,
-      end: match.index + match[0].length,
+      end,
     });
   }
   return matches;
+}
+
+function isQuantitySuffixed(text: string, numberEnd: number): boolean {
+  return /^[\s-]{0,4}(?:pax\b|people\b|persons?\b|ppl\b|guests?\b|mins?\b|minutes?\b|hrs?\b|hours?\b|km\b|m\b|%|x\b|pcs\b|pieces\b|kg\b|g\b|ml\b|l\b)/i.test(
+    text.slice(numberEnd)
+  );
 }
 
 export function isPriceGrounded(
@@ -42,7 +57,9 @@ export function isPriceGrounded(
   if (!priceMention || !sourceText) return false;
 
   const mentionedNumbers = findNumbers(priceMention);
-  const sourceNumbers = findNumbers(sourceText);
+  const sourceNumbers = findNumbers(sourceText).filter(
+    (number) => !isQuantitySuffixed(sourceText, number.end)
+  );
   if (
     mentionedNumbers.length === 0 ||
     mentionedNumbers.some(
@@ -53,7 +70,7 @@ export function isPriceGrounded(
   }
 
   const currencyPattern =
-    /\bAED\b|\bdirhams?\b|\bdhs?\b|\bUSD\b|\beuros?\b|[$€£]|د\s*\.?\s*إ|درهم/giu;
+    /(?:\bAED\b|\bAED(?=\d)|\dAED\b|\bdirhams?\b|\bdirhams?(?=\d)|\d(?:dirhams?)\b|\bdhs?\b|\bdhs?(?=\d)|\d(?:dhs?)\b|\bUSD\b|\bUSD(?=\d)|\dUSD\b|\beuros?\b|\beuros?(?=\d)|\d(?:euros?)\b|[$€£]|د\s*\.?\s*إ|درهم)/giu;
   const currencies: Array<{ start: number; end: number }> = [];
   let currencyMatch: RegExpExecArray | null;
   while ((currencyMatch = currencyPattern.exec(sourceText)) !== null) {
@@ -90,6 +107,22 @@ export function isVenueNameGrounded(
 
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+const GEMINI_REQUEST_TIMEOUT_MS = 25_000;
+
+async function withGeminiTimeout<T>(
+  request: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    GEMINI_REQUEST_TIMEOUT_MS
+  );
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 export async function analyzeImageAtmosphere(
   base64Data: string,
@@ -122,40 +155,48 @@ Analyze this ${mode === "screenshot" ? "saved screenshot or social photo" : "cap
 }
 Be strictly grounded in what is actually visible in the image. Never invent a venue name if none is visible.`;
 
-  const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: prompt },
+  const json = await withGeminiTimeout(async (signal) => {
+    const res = await fetch(
+      `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify({
+          contents: [
             {
-              inline_data: {
-                mime_type: mediaType,
-                data: cleanBase64,
-              },
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: mediaType,
+                    data: cleanBase64,
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.35,
-        responseMimeType: "application/json",
-      },
-    }),
+          generationConfig: {
+            temperature: 0.35,
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingLevel: "MINIMAL" },
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const err = await res.text().catch(() => "");
+      throw new Error(`Gemini vision failed (${res.status}): ${err.slice(0, 300)}`);
+    }
+
+    return (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
   });
 
-  if (!res.ok) {
-    const err = await res.text().catch(() => "");
-    throw new Error(`Gemini vision failed (${res.status}): ${err.slice(0, 300)}`);
-  }
-
-  const json = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
   const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText) {
     throw new Error("Gemini vision returned empty response.");
@@ -350,21 +391,31 @@ Input:
 ${JSON.stringify(compact)}`;
 
   try {
-    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.15,
-          responseMimeType: "application/json",
-        },
-      }),
+    const json = await withGeminiTimeout(async (signal) => {
+      const res = await fetch(
+        `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.15,
+              responseMimeType: "application/json",
+              thinkingConfig: { thinkingLevel: "MINIMAL" },
+            },
+          }),
+        }
+      );
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
     });
-    if (!res.ok) return map;
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
+    if (!json) return map;
     const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!raw) return map;
     const arr = JSON.parse(raw) as GroundedEnrichment[];

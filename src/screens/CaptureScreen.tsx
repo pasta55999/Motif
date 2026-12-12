@@ -13,11 +13,13 @@ import {
   compressImageFromBlob,
   type PreparedImage,
 } from "../lib/image";
+import { getGpsStatusMessage, type GpsState } from "../lib/device";
 
 interface CaptureScreenProps {
   city: string;
-  hasGps: boolean;
+  gpsState: GpsState;
   onRequestGps: () => void;
+  onError: (msg: string) => void;
   savedCount: number;
   latestSavedThumb?: string;
   onCapture: (img: PreparedImage, mode: "shutter" | "screenshot") => void;
@@ -25,10 +27,16 @@ interface CaptureScreenProps {
   onOpenTaste: () => void;
 }
 
+const IMAGE_READ_ERROR =
+  "Couldn't read that image. HEIC/RAW files aren't supported in this browser — try JPG, PNG or WebP.";
+const SOCIAL_LINK_ERROR =
+  "Links can't be resolved yet — paste or upload a screenshot of the post instead.";
+
 export function CaptureScreen({
   city,
-  hasGps,
+  gpsState,
   onRequestGps,
+  onError,
   savedCount,
   latestSavedThumb,
   onCapture,
@@ -100,22 +108,35 @@ export function CaptureScreen({
   // Support Ctrl+V pasting a screenshot directly into the viewfinder
   useEffect(() => {
     const onPaste = async (e: ClipboardEvent) => {
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const item of items) {
-        if (item.type.startsWith("image/")) {
-          const blob = item.getAsFile();
-          if (blob) {
-            const prepared = await compressImageFromBlob(blob);
-            onCapture(prepared, "screenshot");
-            break;
-          }
+      const clipboard = e.clipboardData;
+      if (!clipboard) return;
+      const imageItem = Array.from(clipboard.items).find((item) =>
+        item.type.startsWith("image/")
+      );
+      if (imageItem) {
+        const blob = imageItem.getAsFile();
+        if (!blob) {
+          onError(IMAGE_READ_ERROR);
+          return;
         }
+        e.preventDefault();
+        try {
+          const prepared = await compressImageFromBlob(blob);
+          onCapture(prepared, "screenshot");
+        } catch {
+          onError(IMAGE_READ_ERROR);
+        }
+        return;
+      }
+      const text = clipboard.getData("text/plain");
+      if (/\b(?:instagram\.com|tiktok\.com|youtube\.com|youtu\.be)(?:[/:?#]|$)/i.test(text)) {
+        e.preventDefault();
+        onError(SOCIAL_LINK_ERROR);
       }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [onCapture]);
+  }, [onCapture, onError]);
 
   const handleShutter = () => {
     if (cameraState !== "ready" || !videoRef.current) {
@@ -124,8 +145,12 @@ export function CaptureScreen({
     }
     setFlashPulse(true);
     setTimeout(() => setFlashPulse(false), 180);
-    const prepared = captureVideoFrame(videoRef.current);
-    onCapture(prepared, "shutter");
+    try {
+      const prepared = captureVideoFrame(videoRef.current);
+      onCapture(prepared, "shutter");
+    } catch {
+      onError(IMAGE_READ_ERROR);
+    }
   };
 
   const handleFileSelected = async (
@@ -135,17 +160,33 @@ export function CaptureScreen({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const prepared = await compressImageFromBlob(file);
-    onCapture(prepared, mode);
+    if (!file.type.startsWith("image/")) {
+      onError(IMAGE_READ_ERROR);
+      return;
+    }
+    try {
+      const prepared = await compressImageFromBlob(file);
+      onCapture(prepared, mode);
+    } catch {
+      onError(IMAGE_READ_ERROR);
+    }
   };
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (!file || !file.type.startsWith("image/")) return;
-    const prepared = await compressImageFromBlob(file);
-    onCapture(prepared, "screenshot");
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      onError(IMAGE_READ_ERROR);
+      return;
+    }
+    try {
+      const prepared = await compressImageFromBlob(file);
+      onCapture(prepared, "screenshot");
+    } catch {
+      onError(IMAGE_READ_ERROR);
+    }
   };
 
   return (
@@ -397,8 +438,9 @@ export function CaptureScreen({
           </span>
           <button
             onClick={onRequestGps}
+            disabled={gpsState === "requesting"}
             className="glass-pill"
-            title={hasGps ? "Live location active" : "Tap to enable location"}
+            title={getGpsStatusMessage(gpsState, city)}
             style={{
               padding: "5px 11px",
               borderRadius: 999,
@@ -410,8 +452,17 @@ export function CaptureScreen({
               gap: 5,
             }}
           >
-            <MapPin size={12} color={hasGps ? "#7F9480" : "#C96A4B"} />
-            {city}
+            <MapPin
+              size={12}
+              color={
+                gpsState === "on"
+                  ? "#7F9480"
+                  : gpsState === "requesting"
+                    ? "#E8D7C3"
+                    : "#C96A4B"
+              }
+            />
+            {gpsState === "requesting" ? "Locating…" : city}
           </button>
         </div>
 
@@ -481,6 +532,20 @@ export function CaptureScreen({
         >
           <span>Find the feeling. Find the place.</span>
         </div>
+        <p
+          style={{
+            margin: "-12px 8px 0",
+            maxWidth: 280,
+            fontSize: 10.5,
+            lineHeight: 1.4,
+            textAlign: "center",
+            color: "rgba(247,243,236,0.48)",
+            letterSpacing: 0,
+            textTransform: "none",
+          }}
+        >
+          Photos go to Gemini + Oriane for matching and aren&apos;t kept unless you save them.
+        </p>
 
         {/* Main 3-control dock: Gallery/Screenshot | Shutter | Saved */}
         <div

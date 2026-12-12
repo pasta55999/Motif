@@ -24,14 +24,20 @@ export function ProcessingScreen({
   city,
 }: ProcessingScreenProps) {
   const [stepIdx, setStepIdx] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const steps = mode === "screenshot" ? STEPS_SCREENSHOT : STEPS_SHUTTER;
 
   useEffect(() => {
     const id = setInterval(() => {
-      setStepIdx((i) => (i + 1) % steps.length);
+      setStepIdx((i) => Math.min(i + 1, steps.length - 1));
     }, 1700);
     return () => clearInterval(id);
   }, [steps.length]);
+
+  useEffect(() => {
+    const id = setInterval(() => setElapsedSeconds((seconds) => seconds + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   return (
     <div
@@ -131,6 +137,15 @@ export function ProcessingScreen({
           }}
         >
           {steps[stepIdx]}
+        </p>
+        <p
+          style={{
+            fontSize: 11,
+            color: "rgba(247, 243, 236, 0.48)",
+            margin: "8px 0 0",
+          }}
+        >
+          {elapsedSeconds}s · usually 20–40s
         </p>
       </div>
     </div>

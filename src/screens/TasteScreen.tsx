@@ -29,6 +29,7 @@ export interface TasteProfileData {
 interface TasteScreenProps {
   profile: TasteProfileData;
   integrationStatus?: {
+    backendReachable: boolean;
     geminiConfigured: boolean;
     orianeConfigured: boolean;
     orianeConnected: boolean;
@@ -350,33 +351,83 @@ export function TasteScreen({
         >
           <div style={{ fontWeight: 600, color: "#181613" }}>Live stack status</div>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <CheckCircle2 size={14} color="#667A67" />
-            <span>Convex persistent Taste Graph connected</span>
+            <CheckCircle2
+              size={14}
+              color={
+                !integrationStatus
+                  ? "rgba(24,22,19,0.35)"
+                  : integrationStatus.backendReachable
+                    ? "#667A67"
+                    : "#C96A4B"
+              }
+            />
+            <span>
+              {!integrationStatus
+                ? "Checking Convex connection…"
+                : integrationStatus.backendReachable
+                  ? "Convex persistent Taste Graph connected"
+                  : "motif backend is unreachable"}
+            </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
             <CheckCircle2
               size={14}
-              color={integrationStatus?.orianeConnected ? "#667A67" : "#C96A4B"}
+              color={
+                !integrationStatus
+                  ? "rgba(24,22,19,0.35)"
+                  : integrationStatus.backendReachable &&
+                      integrationStatus.orianeConnected
+                    ? "#667A67"
+                    : "#C96A4B"
+              }
             />
             <span>
               Oriane Visual Video Search:{" "}
-              {integrationStatus
-                ? integrationStatus.orianeConnected
-                  ? "Connected"
-                  : integrationStatus.orianeError || "Checking..."
-                : "Checking..."}
+              {!integrationStatus
+                ? "Checking…"
+                : !integrationStatus.backendReachable
+                  ? "Backend unreachable"
+                  : integrationStatus.orianeConnected
+                    ? "Connected"
+                    : integrationStatus.orianeError ||
+                      (integrationStatus.orianeConfigured
+                        ? "Unavailable"
+                        : "Not configured")}
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
             <CheckCircle2
               size={14}
-              color={integrationStatus?.geminiConfigured ? "#667A67" : "#C96A4B"}
+              color={
+                !integrationStatus
+                  ? "rgba(24,22,19,0.35)"
+                  : integrationStatus.backendReachable &&
+                      integrationStatus.geminiConfigured
+                    ? "#667A67"
+                    : "#C96A4B"
+              }
             />
             <span>
               Atmosphere Vision Engine:{" "}
-              {integrationStatus?.geminiConfigured ? "Ready" : "Checking..."}
+              {!integrationStatus
+                ? "Checking…"
+                : !integrationStatus.backendReachable
+                  ? "Backend unreachable"
+                  : integrationStatus.geminiConfigured
+                    ? "Ready"
+                    : "Not configured"}
             </span>
           </div>
+          <p
+            style={{
+              margin: "2px 0 0",
+              fontSize: 10.5,
+              lineHeight: 1.4,
+              color: "rgba(24,22,19,0.52)",
+            }}
+          >
+            Photos go to Gemini + Oriane for matching and aren&apos;t kept unless you save them.
+          </p>
         </section>
       </div>
     </div>

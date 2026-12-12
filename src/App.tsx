@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "./convex_api";
-import { getOrCreateDeviceId } from "./lib/device";
+import {
+  getGpsStatusMessage,
+  getOrCreateDeviceId,
+  type GpsState,
+} from "./lib/device";
+import { friendlyError } from "./lib/errors";
 import type { PreparedImage } from "./lib/image";
 import { CaptureScreen } from "./screens/CaptureScreen";
 import { ProcessingScreen } from "./screens/ProcessingScreen";
@@ -12,24 +17,34 @@ import type { Id } from "../convex/_generated/dataModel";
 
 type View = "capture" | "processing" | "discovery" | "saved" | "taste";
 
+interface IntegrationStatus {
+  backendReachable: boolean;
+  geminiConfigured: boolean;
+  orianeConfigured: boolean;
+  orianeConnected: boolean;
+  orianeError?: string;
+}
+
 export function App() {
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const processingRef = useRef(false);
   const [view, setView] = useState<View>("capture");
   const [activeCaptureId, setActiveCaptureId] = useState<Id<"captures"> | null>(null);
+  const [focusDiscoveryId, setFocusDiscoveryId] =
+    useState<Id<"discoveries"> | null>(null);
   const [pendingPreview, setPendingPreview] = useState<{
     previewDataUrl: string;
     mode: "shutter" | "screenshot";
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [gpsState, setGpsState] = useState<GpsState>("off");
+  const [integrationBannerDismissed, setIntegrationBannerDismissed] =
+    useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(
     null
   );
-  const [integrationStatus, setIntegrationStatus] = useState<{
-    geminiConfigured: boolean;
-    orianeConfigured: boolean;
-    orianeConnected: boolean;
-    orianeError?: string;
-  } | null>(null);
+  const [integrationStatus, setIntegrationStatus] =
+    useState<IntegrationStatus | null>(null);
 
   const profile = useQuery(api.taste.getProfile, { deviceId });
   const savedItems = useQuery(api.saved.listSaved, { deviceId }) ?? [];
@@ -49,30 +64,58 @@ export function App() {
   const checkIntegrations = useAction(api.discoverActions.checkIntegrations);
 
   useEffect(() => {
-    void ensureProfile({ deviceId });
+    void ensureProfile({ deviceId }).catch((err) =>
+      setErrorMsg(friendlyError(err))
+    );
     void checkIntegrations({})
-      .then((res) => setIntegrationStatus(res))
-      .catch(() => {});
+      .then((res) =>
+        setIntegrationStatus({ ...res, backendReachable: true })
+      )
+      .catch(() =>
+        setIntegrationStatus({
+          backendReachable: false,
+          geminiConfigured: false,
+          orianeConfigured: false,
+          orianeConnected: false,
+        })
+      );
   }, [deviceId, ensureProfile, checkIntegrations]);
 
   const requestGps = useCallback(() => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserCoords({
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-        });
-      },
-      () => {},
-      { enableHighAccuracy: false, timeout: 6000 }
-    );
+    if (!navigator.geolocation) {
+      setUserCoords(null);
+      setGpsState("unavailable");
+      return;
+    }
+    setGpsState("requesting");
+    setUserCoords(null);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setUserCoords({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+          });
+          setGpsState("on");
+        },
+        (error) => {
+          setGpsState(error.code === 1 ? "denied" : "unavailable");
+        },
+        { enableHighAccuracy: false, timeout: 10_000 }
+      );
+    } catch {
+      setGpsState("unavailable");
+    }
   }, []);
 
   const handleCapture = useCallback(
     async (img: PreparedImage, mode: "shutter" | "screenshot") => {
+      if (view === "processing" || processingRef.current) return;
+      processingRef.current = true;
       setErrorMsg(null);
       setPendingPreview({ previewDataUrl: img.previewDataUrl, mode });
+      setFocusDiscoveryId(null);
+      setActiveCaptureId(null);
       setView("processing");
 
       try {
@@ -81,7 +124,6 @@ export function App() {
           mode,
           imageBase64: img.base64,
           mediaType: img.mediaType,
-          previewDataUrl: img.previewDataUrl,
           userLatitude: userCoords?.lat,
           userLongitude: userCoords?.lon,
           cityOverride: profile?.city,
@@ -90,22 +132,60 @@ export function App() {
         setActiveCaptureId(res.captureId);
         setView("discovery");
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "Could not complete discovery.";
-        setErrorMsg(msg);
+        setErrorMsg(friendlyError(err));
         setView("capture");
+      } finally {
+        processingRef.current = false;
       }
     },
-    [deviceId, discoverFromImage, profile?.city, profile?.countryCode, userCoords]
+    [
+      deviceId,
+      discoverFromImage,
+      profile?.city,
+      profile?.countryCode,
+      userCoords,
+      view,
+    ]
   );
 
   const activeCity = profile?.city ?? "Dubai";
+  const integrationWarnings =
+    integrationStatus?.backendReachable === false
+      ? ["motif's backend is unreachable."]
+      : integrationStatus
+        ? [
+            !integrationStatus.orianeConnected
+              ? `Oriane is unreachable${integrationStatus.orianeError ? ` (${integrationStatus.orianeError})` : ""}. motif can't search creator videos right now — you can still save inspirations.`
+              : null,
+            !integrationStatus.geminiConfigured
+              ? "Mood analysis is off; matching uses Oriane visual similarity only."
+              : null,
+          ].filter((warning): warning is string => warning !== null)
+        : [];
+  const gpsWarning =
+    gpsState === "denied" || gpsState === "unavailable"
+      ? getGpsStatusMessage(gpsState, activeCity)
+      : null;
+  const bannerStyle = {
+    padding: "11px 13px",
+    borderRadius: 16,
+    background: "rgba(38, 18, 14, 0.94)",
+    border: "1px solid rgba(201,106,75,0.5)",
+    color: "#F7F3EC",
+    fontSize: 12.5,
+    display: "flex",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  };
 
   return (
     <div className="motif-shell">
       <main className="motif-frame">
-        {/* Global non-intrusive error banner */}
-        {errorMsg && (
+        {(errorMsg ||
+          (view === "capture" &&
+            ((!integrationBannerDismissed && integrationWarnings.length > 0) ||
+              gpsWarning))) && (
           <div
             style={{
               position: "absolute",
@@ -113,33 +193,53 @@ export function App() {
               left: 16,
               right: 16,
               zIndex: 50,
-              padding: "12px 14px",
-              borderRadius: 16,
-              background: "rgba(38, 18, 14, 0.94)",
-              border: "1px solid rgba(201,106,75,0.5)",
-              color: "#F7F3EC",
-              fontSize: 12.5,
               display: "flex",
-              alignItems: "flex-start",
-              justifyContent: "space-between",
-              gap: 10,
+              flexDirection: "column",
+              gap: 8,
             }}
           >
-            <span>{errorMsg}</span>
-            <button
-              onClick={() => setErrorMsg(null)}
-              style={{ fontWeight: 700, padding: "0 4px" }}
-            >
-              ×
-            </button>
+            {errorMsg && (
+              <div style={bannerStyle}>
+                <span>{errorMsg}</span>
+                <button
+                  onClick={() => setErrorMsg(null)}
+                  aria-label="Dismiss error"
+                  style={{ fontWeight: 700, padding: "0 4px" }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+            {view === "capture" &&
+              !integrationBannerDismissed &&
+              integrationWarnings.length > 0 && (
+                <div style={bannerStyle}>
+                  <div>
+                    {integrationWarnings.map((warning) => (
+                      <div key={warning}>{warning}</div>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setIntegrationBannerDismissed(true)}
+                    aria-label="Dismiss integration notice"
+                    style={{ fontWeight: 700, padding: "0 4px" }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            {view === "capture" && gpsWarning && (
+              <div style={bannerStyle}>{gpsWarning}</div>
+            )}
           </div>
         )}
 
         {view === "capture" && (
           <CaptureScreen
             city={activeCity}
-            hasGps={Boolean(userCoords)}
+            gpsState={gpsState}
             onRequestGps={requestGps}
+            onError={(msg) => setErrorMsg(msg)}
             savedCount={savedItems.length}
             latestSavedThumb={savedItems[0]?.thumbnailUrl}
             onCapture={handleCapture}
@@ -156,26 +256,68 @@ export function App() {
           />
         )}
 
+        {view === "discovery" && discoveryData === undefined && (
+          pendingPreview ? (
+            <ProcessingScreen
+              previewDataUrl={pendingPreview.previewDataUrl}
+              mode={pendingPreview.mode}
+              city={activeCity}
+            />
+          ) : (
+            <div
+              role="status"
+              style={{
+                flex: 1,
+                width: "100%",
+                height: "100%",
+                background: "#0E0D0C",
+                color: "rgba(247,243,236,0.56)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 13,
+              }}
+            >
+              Loading saved places…
+            </div>
+          )
+        )}
+
         {view === "discovery" && discoveryData?.capture && (
           <DiscoveryScreen
             capture={discoveryData.capture}
             items={discoveryData.items}
             onBackToCamera={() => setView("capture")}
             onAction={async (discoveryId, action) => {
-              await recordDiscoveryAction({ deviceId, discoveryId, action });
+              try {
+                await recordDiscoveryAction({ deviceId, discoveryId, action });
+              } catch (err) {
+                const message = friendlyError(err);
+                setErrorMsg(message);
+                throw new Error(message);
+              }
             }}
             onSaveUnidentified={async () => {
-              await saveUnidentified({
-                deviceId,
-                captureId: discoveryData.capture!._id,
-                title: discoveryData.capture!.moodHeadline,
-                subtitle: discoveryData.capture!.moodDescription,
-                thumbnailUrl: discoveryData.capture!.previewDataUrl,
-                moodTags: discoveryData.capture!.moodTags,
-                palette: discoveryData.capture!.palette,
-              });
+              try {
+                await saveUnidentified({
+                  deviceId,
+                  captureId: discoveryData.capture!._id,
+                  title: discoveryData.capture!.moodHeadline,
+                  subtitle: discoveryData.capture!.moodDescription,
+                  thumbnailUrl: discoveryData.capture!.previewDataUrl,
+                  previewDataUrl: pendingPreview?.previewDataUrl,
+                  moodTags: discoveryData.capture!.moodTags,
+                  palette: discoveryData.capture!.palette,
+                });
+              } catch (err) {
+                const message = friendlyError(err);
+                setErrorMsg(message);
+                throw new Error(message);
+              }
             }}
             onOpenSaved={() => setView("saved")}
+            previewDataUrl={pendingPreview?.previewDataUrl}
+            focusDiscoveryId={focusDiscoveryId ?? undefined}
           />
         )}
 
@@ -183,9 +325,24 @@ export function App() {
           <SavedScreen
             items={savedItems}
             userCoords={userCoords}
+            city={activeCity}
+            gpsState={gpsState}
             onBack={() => setView("capture")}
+            onRequestGps={requestGps}
+            onOpen={(item) => {
+              if (!item.captureId) return;
+              setActiveCaptureId(item.captureId);
+              setFocusDiscoveryId(item.discoveryId ?? null);
+              setPendingPreview(null);
+              setView("discovery");
+            }}
+            onError={(msg) => setErrorMsg(msg)}
             onRemove={async (id) => {
-              await removeSaved({ id });
+              try {
+                await removeSaved({ id });
+              } catch (err) {
+                setErrorMsg(friendlyError(err));
+              }
             }}
             onImportScreenshot={(img) => handleCapture(img, "screenshot")}
           />
@@ -197,10 +354,18 @@ export function App() {
             integrationStatus={integrationStatus}
             onBack={() => setView("capture")}
             onUpdate={async (patch) => {
-              await updatePreferences({ deviceId, ...patch });
+              try {
+                await updatePreferences({ deviceId, ...patch });
+              } catch (err) {
+                setErrorMsg(friendlyError(err));
+              }
             }}
             onReset={async () => {
-              await resetTasteGraph({ deviceId });
+              try {
+                await resetTasteGraph({ deviceId });
+              } catch (err) {
+                setErrorMsg(friendlyError(err));
+              }
             }}
           />
         )}

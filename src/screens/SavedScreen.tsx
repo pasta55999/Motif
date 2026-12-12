@@ -1,20 +1,32 @@
 import { useRef } from "react";
 import {
   ArrowLeft,
-  ArrowUpRight,
   Camera,
   MapPin,
   Navigation,
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { buildDirectionsUrl, haversineKm } from "../lib/device";
+import {
+  buildDirectionsUrl,
+  getGpsStatusMessage,
+  haversineKm,
+  type GpsState,
+} from "../lib/device";
 import { compressImageFromBlob, type PreparedImage } from "../lib/image";
 import type { Id } from "../../convex/_generated/dataModel";
+
+const PLATFORM_LABEL: Record<string, string> = {
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+};
 
 export interface SavedInspirationItem {
   _id: Id<"savedInspirations">;
   kind: "venue" | "inspiration";
+  captureId?: Id<"captures">;
+  discoveryId?: Id<"discoveries">;
   title: string;
   subtitle?: string;
   venueVerified: boolean;
@@ -36,7 +48,12 @@ export interface SavedInspirationItem {
 interface SavedScreenProps {
   items: SavedInspirationItem[];
   userCoords: { lat: number; lon: number } | null;
+  city: string;
+  gpsState: GpsState;
   onBack: () => void;
+  onRequestGps: () => void;
+  onOpen: (item: SavedInspirationItem) => void;
+  onError: (msg: string) => void;
   onRemove: (id: Id<"savedInspirations">) => Promise<void>;
   onImportScreenshot: (img: PreparedImage) => void;
 }
@@ -44,7 +61,12 @@ interface SavedScreenProps {
 export function SavedScreen({
   items,
   userCoords,
+  city,
+  gpsState,
   onBack,
+  onRequestGps,
+  onOpen,
+  onError,
   onRemove,
   onImportScreenshot,
 }: SavedScreenProps) {
@@ -135,8 +157,20 @@ export function SavedScreen({
             const f = e.target.files?.[0];
             e.target.value = "";
             if (!f) return;
-            const prepared = await compressImageFromBlob(f);
-            onImportScreenshot(prepared);
+            if (!f.type.startsWith("image/")) {
+              onError(
+                "Couldn't read that image. HEIC/RAW files aren't supported in this browser — try JPG, PNG or WebP."
+              );
+              return;
+            }
+            try {
+              const prepared = await compressImageFromBlob(f);
+              onImportScreenshot(prepared);
+            } catch {
+              onError(
+                "Couldn't read that image. HEIC/RAW files aren't supported in this browser — try JPG, PNG or WebP."
+              );
+            }
           }}
         />
       </header>
@@ -152,6 +186,45 @@ export function SavedScreen({
           gap: 16,
         }}
       >
+        {gpsState !== "on" && (
+          <div
+            style={{
+              padding: "9px 12px",
+              borderRadius: 12,
+              background: "rgba(24,22,19,0.06)",
+              color: "rgba(24,22,19,0.66)",
+              fontSize: 11.5,
+              lineHeight: 1.4,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <span>
+              {gpsState === "denied" || gpsState === "unavailable"
+                ? getGpsStatusMessage(gpsState, city)
+                : gpsState === "requesting"
+                  ? "Locating…"
+                  : "Turn on location to see saved places near you"}
+            </span>
+            {gpsState !== "requesting" && (
+              <button
+                onClick={onRequestGps}
+                style={{
+                  color: "#667A67",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  flexShrink: 0,
+                  textDecoration: "underline",
+                }}
+              >
+                Turn on
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Contextual proximity banner (only when real GPS + real venue coordinates match) */}
         {nearbySaved && (
           <div
@@ -256,6 +329,7 @@ export function SavedScreen({
             {items.map((item) => (
               <article
                 key={item._id}
+                onClick={item.captureId ? () => onOpen(item) : undefined}
                 style={{
                   borderRadius: 20,
                   background: "#ECE5DA",
@@ -263,6 +337,7 @@ export function SavedScreen({
                   overflow: "hidden",
                   display: "flex",
                   flexDirection: "column",
+                  cursor: item.captureId ? "pointer" : "default",
                 }}
               >
                 <div style={{ display: "flex", gap: 14, padding: 14 }}>
@@ -324,7 +399,10 @@ export function SavedScreen({
                             : "Saved feeling"}
                         </span>
                         <button
-                          onClick={() => onRemove(item._id)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void onRemove(item._id);
+                          }}
                           aria-label="Remove saved item"
                           style={{ color: "rgba(24,22,19,0.42)", padding: 2 }}
                         >
@@ -408,6 +486,7 @@ export function SavedScreen({
                             href={item.platformUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={(event) => event.stopPropagation()}
                             style={{
                               fontSize: 12,
                               color: "rgba(24,22,19,0.7)",
@@ -417,13 +496,15 @@ export function SavedScreen({
                               gap: 3,
                             }}
                           >
-                            Reel
-                            <ArrowUpRight size={12} />
+                            {item.platform
+                              ? `${PLATFORM_LABEL[item.platform.toLowerCase()] ?? item.platform} ↗`
+                              : "Creator video ↗"}
                           </a>
                         )}
                         {item.kind === "venue" && (
                           <button
-                            onClick={() =>
+                            onClick={(event) => {
+                              event.stopPropagation();
                               window.open(
                                 buildDirectionsUrl({
                                   venueName: item.title,
@@ -434,8 +515,8 @@ export function SavedScreen({
                                 }),
                                 "_blank",
                                 "noopener,noreferrer"
-                              )
-                            }
+                              );
+                            }}
                             style={{
                               padding: "6px 12px",
                               borderRadius: 999,

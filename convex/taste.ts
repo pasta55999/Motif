@@ -129,6 +129,23 @@ export const recordDiscoveryAction = mutation({
     }
     if (!profile) return null;
 
+    if (action === "saved") {
+      const existingSaved = await ctx.db
+        .query("savedInspirations")
+        .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
+        .collect();
+      if (existingSaved.some((saved) => saved.discoveryId === discoveryId)) {
+        return {
+          maxBudgetAed: profile.maxBudgetAed,
+          maxDistanceKm: profile.maxDistanceKm,
+          adventurousness: profile.adventurousness,
+          totalAccepted: profile.totalAccepted,
+          totalRejected: profile.totalRejected,
+          totalSaved: profile.totalSaved,
+        };
+      }
+    }
+
     const moodWeights = { ...profile.moodWeights };
     const lightingWeights = { ...profile.lightingWeights };
     let maxBudgetAed = profile.maxBudgetAed;
@@ -163,36 +180,28 @@ export const recordDiscoveryAction = mutation({
     } else if (action === "saved") {
       totalSaved += 1;
       await ctx.db.patch(discoveryId, { status: "saved" });
-      // Also save to savedInspirations if not already saved
-      const existingSaved = await ctx.db
-        .query("savedInspirations")
-        .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
-        .collect();
-      const already = existingSaved.find((s) => s.discoveryId === discoveryId);
-      if (!already) {
-        await ctx.db.insert("savedInspirations", {
-          deviceId,
-          kind: "venue",
-          captureId: discovery.captureId,
-          discoveryId,
-          title: discovery.venueName,
-          subtitle: capture?.moodHeadline,
-          venueVerified: discovery.venueVerified,
-          thumbnailUrl: discovery.thumbnailUrl,
-          platform: discovery.platform,
-          platformUrl: discovery.platformUrl,
-          profileHandle: discovery.profileHandle,
-          locationCity: discovery.locationCity,
-          locationAddress: discovery.locationAddress,
-          latitude: discovery.latitude,
-          longitude: discovery.longitude,
-          priceMention: discovery.priceMention,
-          creatorInsight: discovery.creatorInsight,
-          moodTags: discovery.matchedMoodTags,
-          palette: capture?.palette ?? [],
-          createdAt: Date.now(),
-        });
-      }
+      await ctx.db.insert("savedInspirations", {
+        deviceId,
+        kind: "venue",
+        captureId: discovery.captureId,
+        discoveryId,
+        title: discovery.venueName,
+        subtitle: capture?.moodHeadline,
+        venueVerified: discovery.venueVerified,
+        thumbnailUrl: discovery.thumbnailUrl,
+        platform: discovery.platform,
+        platformUrl: discovery.platformUrl,
+        profileHandle: discovery.profileHandle,
+        locationCity: discovery.locationCity,
+        locationAddress: discovery.locationAddress,
+        latitude: discovery.latitude,
+        longitude: discovery.longitude,
+        priceMention: discovery.priceMention,
+        creatorInsight: discovery.creatorInsight,
+        moodTags: discovery.matchedMoodTags,
+        palette: capture?.palette ?? [],
+        createdAt: Date.now(),
+      });
     } else {
       totalRejected += 1;
       if (action === "closer_cheaper") {
