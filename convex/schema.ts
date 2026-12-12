@@ -23,6 +23,11 @@ export default defineSchema({
     deviceId: v.string(),
     mode: v.union(v.literal("shutter"), v.literal("screenshot")),
     previewDataUrl: v.optional(v.string()),
+    visionStatus: v.optional(v.union(v.literal("ok"), v.literal("fallback"))),
+    orianeStatus: v.optional(
+      v.union(v.literal("ok"), v.literal("no_results"), v.literal("error"))
+    ),
+    notices: v.optional(v.array(v.string())),
     moodHeadline: v.string(),
     moodDescription: v.string(),
     lighting: v.string(),
@@ -61,6 +66,7 @@ export default defineSchema({
     distanceKm: v.optional(v.number()),
     estimatedDriveMin: v.optional(v.number()),
     priceMention: v.optional(v.string()),
+    priceAedMin: v.optional(v.number()),
     priceIsEstimate: v.boolean(),
     creatorInsight: v.optional(v.string()),
     insightSource: v.optional(v.string()), // "transcript" | "caption" | "onScreenText"

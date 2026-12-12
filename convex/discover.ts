@@ -76,7 +76,13 @@ export const persistCaptureAndDiscoveries = internalMutation({
   args: {
     deviceId: v.string(),
     mode: v.union(v.literal("shutter"), v.literal("screenshot")),
-    previewDataUrl: v.optional(v.string()),
+    visionStatus: v.union(v.literal("ok"), v.literal("fallback")),
+    orianeStatus: v.union(
+      v.literal("ok"),
+      v.literal("no_results"),
+      v.literal("error")
+    ),
+    notices: v.array(v.string()),
     moodHeadline: v.string(),
     moodDescription: v.string(),
     lighting: v.string(),
@@ -110,6 +116,7 @@ export const persistCaptureAndDiscoveries = internalMutation({
         distanceKm: v.optional(v.number()),
         estimatedDriveMin: v.optional(v.number()),
         priceMention: v.optional(v.string()),
+        priceAedMin: v.optional(v.number()),
         priceIsEstimate: v.boolean(),
         creatorInsight: v.optional(v.string()),
         insightSource: v.optional(v.string()),
@@ -126,7 +133,9 @@ export const persistCaptureAndDiscoveries = internalMutation({
     const captureId = await ctx.db.insert("captures", {
       deviceId: args.deviceId,
       mode: args.mode,
-      previewDataUrl: args.previewDataUrl,
+      visionStatus: args.visionStatus,
+      orianeStatus: args.orianeStatus,
+      notices: args.notices,
       moodHeadline: args.moodHeadline,
       moodDescription: args.moodDescription,
       lighting: args.lighting,

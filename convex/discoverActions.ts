@@ -36,6 +36,45 @@ function haversineKm(
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function sanitizeOrianeError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const statusMatch = message.match(/\((\d{3})\):\s*([\s\S]*)$/);
+  const httpStatus = message.match(/\bHTTP\s+(\d{3})\b/i)?.[1];
+  let detail = statusMatch?.[2] ?? message;
+
+  detail = detail
+    .replace(
+      /\b(?:authorization|proxy-authorization|x-api-key|api[_ -]?key|token)\b\s*["']?\s*[:=]\s*["']?(?:Bearer\s+)?[^,\s}"']+/gi,
+      "[redacted]"
+    )
+    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/[?&](?:key|api_key|token)=([^&\s]+)/gi, "?key=[redacted]");
+  const apiKey = process.env.ORIANE_API_KEY?.trim();
+  if (apiKey) detail = detail.split(apiKey).join("[redacted]");
+  detail = detail.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+
+  const shortDetail = detail.slice(0, 140);
+  return statusMatch
+    ? `HTTP ${statusMatch[1]}${shortDetail ? `: ${shortDetail}` : ""}`
+    : httpStatus
+      ? `HTTP ${httpStatus}${shortDetail ? `: ${shortDetail}` : ""}`
+      : shortDetail || "Unknown error";
+}
+
+function parseAedMinimum(priceMention?: string): number | undefined {
+  if (
+    !priceMention ||
+    !/(?:\bAED\b|\bdirhams?\b|\bdhs?\b|د\s*\.?\s*إ)/i.test(priceMention)
+  ) {
+    return undefined;
+  }
+
+  const amount = priceMention.match(/\d[\d,]*(?:\.\d+)?/)?.[0];
+  if (!amount) return undefined;
+  const value = Number(amount.replace(/,/g, ""));
+  return Number.isFinite(value) ? value : undefined;
+}
+
 export const checkIntegrations = action({
   args: {},
   handler: async () => {
@@ -77,6 +116,9 @@ export const discoverFromImage = action({
     atmosphere: VisualAtmosphere;
     searchStrategy: string;
     resultCount: number;
+    visionStatus: "ok" | "fallback";
+    orianeStatus: "ok" | "no_results" | "error";
+    notices: string[];
   }> => {
     const profile = await ctx.runQuery(internal.discover.getProfileInternal, {
       deviceId: args.deviceId,
@@ -85,177 +127,219 @@ export const discoverFromImage = action({
     const countryCode: string = args.countryCodeOverride || profile?.countryCode || "AE";
 
     // 1. Analyze visual atmosphere with Gemini Vision
-    const atmosphere = await analyzeImageAtmosphere(
-      args.imageBase64,
-      args.mediaType,
-      args.mode,
-      city
-    );
+    const notices: string[] = [];
+    let atmosphere: VisualAtmosphere;
+    let visionStatus: "ok" | "fallback" = "ok";
+    try {
+      atmosphere = await analyzeImageAtmosphere(
+        args.imageBase64,
+        args.mediaType,
+        args.mode,
+        city
+      );
+    } catch {
+      visionStatus = "fallback";
+      atmosphere = {
+        moodHeadline: "Your visual reference",
+        moodDescription: "",
+        lighting: "unknown",
+        setting: "unknown",
+        palette: [],
+        moodTags: [],
+        placeSearchTerms: [],
+        isScreenshot: args.mode === "screenshot",
+      };
+      notices.push(
+        "Mood analysis (Gemini) was unavailable, so results rely on Oriane visual similarity only."
+      );
+    }
 
     // 2. Check Convex Oriane cache first (preserve Oriane credits!)
     const hash = crypto
       .createHash("sha256")
-      .update(args.imageBase64.slice(0, 8000))
+      .update(args.imageBase64)
       .update(`:${city}:${countryCode}:${args.mode}`)
       .digest("hex")
       .slice(0, 24);
-    const cacheKey = `v1:${hash}`;
-
-    const cached = await ctx.runQuery(internal.discover.getCachedSearch, {
-      cacheKey,
-    });
+    const cacheKey = `v2:${hash}`;
 
     let orianeAssetId: string | undefined;
     let searchStrategy = "visual_similarity_local";
     let rawResults: OrianeContentResult[] = [];
+    let orianeStatus: "ok" | "no_results" | "error" = "no_results";
 
-    if (cached) {
-      orianeAssetId = cached.assetId;
-      searchStrategy = `${cached.strategy} (cached)`;
-      rawResults = JSON.parse(cached.resultsJson) as OrianeContentResult[];
-    } else {
-      // 3. Upload visual reference to Oriane POST /rest/assets (2 credits)
-      orianeAssetId = await createImageAsset(
-        args.imageBase64,
-        args.mediaType,
-        args.mode === "screenshot" ? "motif-screenshot.jpg" : "motif-shutter.jpg"
-      );
+    try {
+      const cached = await ctx.runQuery(internal.discover.getCachedSearch, {
+        cacheKey,
+      });
 
-      // 4A. If screenshot explicitly revealed a venue name or creator handle, prioritize targeted local match first
-      if (args.mode === "screenshot" && (atmosphere.detectedVenueHint || atmosphere.detectedHandleHint)) {
-        const filters: Record<string, unknown> = {
-          format: { includes: ["video"] },
-        };
-        if (atmosphere.detectedHandleHint) {
-          filters.profileHandle = {
-            exactMatch: { values: [atmosphere.detectedHandleHint.toLowerCase()] },
+      if (cached) {
+        orianeAssetId = cached.assetId;
+        searchStrategy = `${cached.strategy} (cached)`;
+        rawResults = JSON.parse(cached.resultsJson) as OrianeContentResult[];
+      } else {
+        // 3. Upload visual reference to Oriane POST /rest/assets (2 credits)
+        orianeAssetId = await createImageAsset(
+          args.imageBase64,
+          args.mediaType,
+          args.mode === "screenshot" ? "motif-screenshot.jpg" : "motif-shutter.jpg"
+        );
+
+        // 4A. If screenshot explicitly revealed a venue name or creator handle, prioritize targeted local match first
+        if (args.mode === "screenshot" && (atmosphere.detectedVenueHint || atmosphere.detectedHandleHint)) {
+          const filters: Record<string, unknown> = {
+            format: { includes: ["video"] },
           };
-        } else if (atmosphere.detectedVenueHint) {
-          filters.caption = {
-            includesFuzzy: { values: [atmosphere.detectedVenueHint] },
-          };
+          if (atmosphere.detectedHandleHint) {
+            filters.profileHandle = {
+              exactMatch: { values: [atmosphere.detectedHandleHint.toLowerCase()] },
+            };
+          } else if (atmosphere.detectedVenueHint) {
+            filters.caption = {
+              includesFuzzy: { values: [atmosphere.detectedVenueHint] },
+            };
+          }
+          const hintRes = await searchContents({
+            body: { operator: "and", filters },
+            limit: 6,
+            projection: "default",
+            sort: "viewsCount:desc",
+          });
+          if (hintRes.results.length > 0) {
+            rawResults = hintRes.results;
+            searchStrategy = "screenshot_entity_match";
+          }
         }
-        const hintRes = await searchContents({
-          body: { operator: "and", filters },
-          limit: 6,
-          projection: "default",
-          sort: "viewsCount:desc",
-        });
-        if (hintRes.results.length > 0) {
-          rawResults = hintRes.results;
-          searchStrategy = "screenshot_entity_match";
-        }
-      }
 
-      // 4B. Primary Vibe-Shutter path: Visual similarity + target city/country
-      if (rawResults.length === 0) {
-        const localVisualRes = await searchContents({
-          body: {
-            operator: "and",
-            filters: {
-              visualSimilarity: {
-                includes: {
-                  values: [{ assetId: orianeAssetId, minScore: 0.25 }],
+        // 4B. Primary Vibe-Shutter path: Visual similarity + target city/country
+        if (rawResults.length === 0) {
+          const localVisualRes = await searchContents({
+            body: {
+              operator: "and",
+              filters: {
+                visualSimilarity: {
+                  includes: {
+                    values: [{ assetId: orianeAssetId, minScore: 0.25 }],
+                  },
                 },
-              },
-              format: { includes: ["video"] },
-              locationCountryCode: { includes: [countryCode.toUpperCase()] },
-            },
-          },
-          limit: 8,
-          projection: "default",
-          sort: "visualSimilarity:desc",
-        });
-        if (localVisualRes.results.length > 0) {
-          rawResults = localVisualRes.results;
-          searchStrategy = `visual_similarity_${countryCode.toLowerCase()}`;
-        }
-      }
-
-      // 4C. Fallback if strict country + visual similarity returned 0 (remember 0 rows = 0 credits!)
-      // Search visual similarity globally across public creator videos, or combine with city caption match
-      if (rawResults.length === 0) {
-        const cityCaptionVisual = await searchContents({
-          body: {
-            operator: "and",
-            filters: {
-              visualSimilarity: {
-                includes: {
-                  values: [{ assetId: orianeAssetId, minScore: 0.2 }],
-                },
-              },
-              format: { includes: ["video"] },
-              caption: {
-                includesFuzzy: { values: [city] },
+                format: { includes: ["video"] },
+                locationCountryCode: { includes: [countryCode.toUpperCase()] },
               },
             },
-          },
-          limit: 8,
-          projection: "default",
-          sort: "visualSimilarity:desc",
-        });
-        if (cityCaptionVisual.results.length > 0) {
-          rawResults = cityCaptionVisual.results;
-          searchStrategy = `visual_similarity_city_caption`;
+            limit: 8,
+            projection: "default",
+            sort: "visualSimilarity:desc",
+          });
+          if (localVisualRes.results.length > 0) {
+            rawResults = localVisualRes.results;
+            searchStrategy = `visual_similarity_${countryCode.toLowerCase()}`;
+          }
         }
-      }
 
-      // 4D. Pure visual similarity across Oriane's 1B+ video index (still 100% real Oriane results!)
-      if (rawResults.length === 0) {
-        const broadVisual = await searchContents({
-          body: {
-            operator: "and",
-            filters: {
-              visualSimilarity: {
-                includes: {
-                  values: [{ assetId: orianeAssetId, minScore: 0.2 }],
+        // 4C. Fallback if strict country + visual similarity returned 0 (remember 0 rows = 0 credits!)
+        // Search visual similarity globally across public creator videos, or combine with city caption match
+        if (rawResults.length === 0) {
+          const cityCaptionVisual = await searchContents({
+            body: {
+              operator: "and",
+              filters: {
+                visualSimilarity: {
+                  includes: {
+                    values: [{ assetId: orianeAssetId, minScore: 0.2 }],
+                  },
+                },
+                format: { includes: ["video"] },
+                caption: {
+                  includesFuzzy: { values: [city] },
                 },
               },
-              format: { includes: ["video"] },
             },
-          },
-          limit: 8,
-          projection: "default",
-          sort: "visualSimilarity:desc",
-        });
-        rawResults = broadVisual.results;
-        searchStrategy = "visual_similarity_global";
-      }
+            limit: 8,
+            projection: "default",
+            sort: "visualSimilarity:desc",
+          });
+          if (cityCaptionVisual.results.length > 0) {
+            rawResults = cityCaptionVisual.results;
+            searchStrategy = `visual_similarity_city_caption`;
+          }
+        }
 
-      // Cache for 6 hours in Convex
-      if (rawResults.length > 0) {
-        await ctx.runMutation(internal.discover.saveCachedSearch, {
-          cacheKey,
-          assetId: orianeAssetId,
-          strategy: searchStrategy,
-          resultsJson: JSON.stringify(rawResults),
-          ttlMs: 6 * 60 * 60 * 1000,
-        });
+        // 4D. Pure visual similarity across Oriane's 1B+ video index (still 100% real Oriane results!)
+        if (rawResults.length === 0) {
+          const broadVisual = await searchContents({
+            body: {
+              operator: "and",
+              filters: {
+                visualSimilarity: {
+                  includes: {
+                    values: [{ assetId: orianeAssetId, minScore: 0.2 }],
+                  },
+                },
+                format: { includes: ["video"] },
+              },
+            },
+            limit: 8,
+            projection: "default",
+            sort: "visualSimilarity:desc",
+          });
+          rawResults = broadVisual.results;
+          searchStrategy = "visual_similarity_global";
+        }
+
+        // Cache for 6 hours in Convex
+        if (rawResults.length > 0) {
+          await ctx.runMutation(internal.discover.saveCachedSearch, {
+            cacheKey,
+            assetId: orianeAssetId,
+            strategy: searchStrategy,
+            resultsJson: JSON.stringify(rawResults),
+            ttlMs: 6 * 60 * 60 * 1000,
+          });
+        }
       }
+      orianeStatus = rawResults.length > 0 ? "ok" : "no_results";
+    } catch (error) {
+      rawResults = [];
+      searchStrategy = "oriane_error";
+      orianeStatus = "error";
+      notices.push(`Oriane search failed: ${sanitizeOrianeError(error)}`);
     }
 
     // 5. Grounded extraction (deterministic + Gemini grounded venue/transcript enrichment) + Taste Graph ranking
     const moodWeights = profile?.moodWeights ?? {};
     const maxDistanceKm = profile?.maxDistanceKm ?? 15;
+    const maxBudgetAed = profile?.maxBudgetAed ?? 200;
     const adventurousness = profile?.adventurousness ?? 0.45;
 
-    const enrichmentMap = await enrichOrianeResultsGrounded(
-      rawResults.map((item) => ({
-        id: item.id,
-        locationName: item.locationName,
-        locationCity: item.locationCity,
-        caption: item.caption,
-        transcript: (item.media ?? [])
-          .map((m) => m.transcript || "")
-          .filter(Boolean)
-          .join(" "),
-        onScreenText: (item.media ?? [])
-          .flatMap((m) => m.onScreenText ?? [])
-          .filter(Boolean)
-          .join(" · "),
-        profileHandle: item.profileHandle,
-      }))
-    );
+    let enrichmentMap: Awaited<ReturnType<typeof enrichOrianeResultsGrounded>> =
+      new Map();
+    let enrichmentFailed = false;
+    try {
+      enrichmentMap = await enrichOrianeResultsGrounded(
+        rawResults.map((item) => ({
+          id: item.id,
+          locationName: item.locationName,
+          locationCity: item.locationCity,
+          caption: item.caption,
+          transcript: (item.media ?? [])
+            .map((m) => m.transcript || "")
+            .filter(Boolean)
+            .join(" "),
+          onScreenText: (item.media ?? [])
+            .flatMap((m) => m.onScreenText ?? [])
+            .filter(Boolean)
+            .join(" · "),
+          profileHandle: item.profileHandle,
+        }))
+      );
+    } catch {
+      enrichmentFailed = true;
+    }
+    if (enrichmentFailed || (rawResults.length > 0 && enrichmentMap.size === 0)) {
+      notices.push(
+        "Venue enrichment unavailable; names come from Oriane metadata only."
+      );
+    }
 
     const scoredDiscoveries = rawResults.map((item, idx) => {
       const extracted = extractGroundedVenueFromOriane(item, atmosphere.moodTags);
@@ -269,6 +353,7 @@ export const discoverFromImage = action({
         enriched?.venueVerified || (extracted.venueVerified && finalVenueName.toLowerCase() !== city.toLowerCase())
       );
       const finalPriceMention = enriched?.priceMention || extracted.priceMention;
+      const priceAedMin = parseAedMinimum(finalPriceMention);
       const finalCreatorInsight = enriched?.creatorInsight || extracted.creatorInsight;
       const finalAddress =
         enriched?.neighborhood
@@ -318,6 +403,8 @@ export const discoverFromImage = action({
         typeof item.commentsGlobalSentimentPolarity === "number"
           ? item.commentsGlobalSentimentPolarity * 0.1
           : 0;
+      const budgetPenalty =
+        priceAedMin !== undefined && priceAedMin > maxBudgetAed ? -0.2 : 0;
 
       // Novelty score favors lower-follower hidden gems when adventurousness is high
       const followers = item.profileFollowersCount ?? 50000;
@@ -332,6 +419,7 @@ export const discoverFromImage = action({
           moodBoost +
           distanceBonus +
           sentimentBonus +
+          budgetPenalty +
           noveltyScore * adventurousness * 0.25
         ).toFixed(3)
       );
@@ -364,6 +452,7 @@ export const discoverFromImage = action({
         distanceKm,
         estimatedDriveMin,
         priceMention: finalPriceMention,
+        priceAedMin,
         priceIsEstimate: extracted.priceIsEstimate,
         creatorInsight: finalCreatorInsight,
         insightSource: extracted.insightSource,
@@ -382,7 +471,9 @@ export const discoverFromImage = action({
       {
         deviceId: args.deviceId,
         mode: args.mode,
-        previewDataUrl: args.previewDataUrl,
+        visionStatus,
+        orianeStatus,
+        notices,
         moodHeadline: atmosphere.moodHeadline,
         moodDescription: atmosphere.moodDescription,
         lighting: atmosphere.lighting,
@@ -402,6 +493,9 @@ export const discoverFromImage = action({
       atmosphere,
       searchStrategy,
       resultCount: scoredDiscoveries.length,
+      visionStatus,
+      orianeStatus,
+      notices,
     };
   },
 });
