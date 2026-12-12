@@ -723,8 +723,9 @@ function next(){ S.idx++; renderCard() }
 $("btnSave").onclick=()=>{
   const it=S.queue[S.idx]; if(!it) return;
   if(S.saved.some(s=>s.venue===it.venue)){ toast("Already in Saved"); return }
-  S.saved.unshift({...it, palette:S.cur.palette, tags:S.cur.tags, x:it.x??(it.km?18+(it.venue.length*37)%64:null), y:it.y??(it.km?20+(it.venue.length*53)%60:null)}); S.stats.s++;
-  S.cur.tags.forEach((t,i)=>S.weights[t]=(S.weights[t]||0)+2-i*.35);
+  const tags=it.tags||S.cur.tags;
+  S.saved.unshift({...it, palette:S.cur.palette, tags, x:it.x??(it.km?18+(it.venue.length*37)%64:null), y:it.y??(it.km?20+(it.venue.length*53)%60:null)}); S.stats.s++;
+  tags.forEach((t,i)=>S.weights[t]=(S.weights[t]||0)+2-i*.35);
   updateBadge(); renderCard(); toast("Saved to your collection"); post("action",{action:"save"});
 };
 $("btnNo").onclick=()=>{ toast("Noted — fewer like this"); next() };
