@@ -36,6 +36,7 @@ interface TasteScreenProps {
     orianeError?: string;
   } | null;
   isStandalone: boolean;
+  shareTargetAvailable: boolean;
   platform: "android" | "ios" | "other";
   onBack: () => void;
   onUpdate: (patch: {
@@ -53,6 +54,7 @@ export function TasteScreen({
   profile,
   integrationStatus,
   isStandalone,
+  shareTargetAvailable,
   platform,
   onBack,
   onUpdate,
@@ -454,7 +456,9 @@ export function TasteScreen({
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
             <span>Share-to-motif</span>
             <strong style={{ textAlign: "right" }}>
-              {platform === "ios"
+              {!shareTargetAvailable
+                ? "Not available on this hosting"
+                : platform === "ios"
                 ? "Not supported on iPhone"
                 : platform === "android"
                   ? isStandalone

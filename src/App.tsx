@@ -647,6 +647,7 @@ export function App() {
             profile={profile}
             integrationStatus={integrationStatus}
             isStandalone={isStandalone}
+            shareTargetAvailable={import.meta.env.VITE_DISABLE_SW !== "1"}
             platform={
               isIosDevice()
                 ? "ios"

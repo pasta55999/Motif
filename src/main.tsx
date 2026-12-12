@@ -22,7 +22,7 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>
 );
 
-if ("serviceWorker" in navigator) {
+if (import.meta.env.VITE_DISABLE_SW !== "1" && "serviceWorker" in navigator) {
   const registerServiceWorker = () => {
     void navigator.serviceWorker
       .register(import.meta.env.BASE_URL + "sw.js", {
