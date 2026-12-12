@@ -792,21 +792,38 @@ export function DiscoveryScreen({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: 8,
             fontSize: 11.5,
             color: "rgba(247,243,236,0.72)",
           }}
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
             <span
               style={{
                 width: 6,
                 height: 6,
                 borderRadius: 999,
                 background: current.venueVerified ? "#7F9480" : "#C96A4B",
+                flexShrink: 0,
               }}
             />
-            {current.venueVerified ? "Named in the creator's video" : "Visual match · venue unconfirmed"}
-            {" · "}
+            <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
+              {current.venueVerified
+                ? "Named in the creator's video"
+                : "Visual match · venue unconfirmed"}
+            </span>
+            <span style={{ flexShrink: 0 }}>·</span>
             <a
               href={current.platformUrl}
               target="_blank"
@@ -817,13 +834,27 @@ export function DiscoveryScreen({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 3,
+                flexShrink: 1,
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
               }}
             >
-              @{current.profileHandle}
-              <ArrowUpRight size={11} />
+              <span
+                style={{
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                @{current.profileHandle}
+              </span>
+              <ArrowUpRight size={11} style={{ flexShrink: 0 }} />
             </a>
           </span>
-          <span>
+          <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
             {visibleItems.length > 1 ? `${visibleItems.length - 1} more` : "last match"}
           </span>
         </div>

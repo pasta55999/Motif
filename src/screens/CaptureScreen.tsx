@@ -50,6 +50,9 @@ export function CaptureScreen({
   onOpenSaved,
   onOpenTaste,
 }: CaptureScreenProps) {
+  const isCoarsePointer =
+    typeof window !== "undefined" &&
+    window.matchMedia("(pointer: coarse)").matches;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -289,7 +292,9 @@ export function CaptureScreen({
           >
             {cameraState === "denied"
               ? "Enable camera permissions to shoot live moods, or drop any photo or screenshot below."
-              : "Upload a photo of lighting, a dish, or a saved Instagram/TikTok screenshot—or press Ctrl+V to paste."}
+              : isCoarsePointer
+                ? "Upload a photo of lighting, a dish, or a screenshot of an Instagram/TikTok post."
+                : "Upload a photo of lighting, a dish, or a saved Instagram/TikTok screenshot—or press Ctrl+V to paste."}
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
             <button

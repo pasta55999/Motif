@@ -16,6 +16,7 @@ import {
   analyzeImageAtmosphere,
   enrichOrianeResultsGrounded,
   extractGroundedVenueFromOriane,
+  getGeminiVisionFallbackReason,
   isCreatorIdentity,
   isLocationDetailSpecific,
   isPriceGrounded,
@@ -192,6 +193,9 @@ export const discoverFromImage = action({
     if (visionResult.status === "fulfilled") {
       atmosphere = visionResult.value;
     } else {
+      console.log(
+        `motif vision fallback: ${getGeminiVisionFallbackReason(visionResult.reason)}`
+      );
       visionStatus = "fallback";
       atmosphere = {
         moodHeadline: "Your visual reference",

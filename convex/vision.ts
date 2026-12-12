@@ -217,6 +217,35 @@ export function isCreatorIdentity(
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 const GEMINI_REQUEST_TIMEOUT_MS = 25_000;
+const GEMINI_RETRY_BACKOFF_MS = 800;
+const GEMINI_RETRY_MIN_REMAINING_MS = 8_000;
+
+type GeminiVisionFallbackReason =
+  | "timeout"
+  | "parse"
+  | "network"
+  | `http ${number}`;
+
+class GeminiVisionError extends Error {
+  readonly fallbackReason: GeminiVisionFallbackReason;
+  readonly retryable: boolean;
+
+  constructor(
+    fallbackReason: GeminiVisionFallbackReason,
+    retryable = false
+  ) {
+    super(fallbackReason);
+    this.name = "GeminiVisionError";
+    this.fallbackReason = fallbackReason;
+    this.retryable = retryable;
+  }
+}
+
+export function getGeminiVisionFallbackReason(
+  error: unknown
+): GeminiVisionFallbackReason {
+  return error instanceof GeminiVisionError ? error.fallbackReason : "network";
+}
 
 async function withGeminiTimeout<T>(
   request: (signal: AbortSignal) => Promise<T>
@@ -233,6 +262,58 @@ async function withGeminiTimeout<T>(
   }
 }
 
+async function withGeminiRetry<T>(
+  request: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const deadline = Date.now() + GEMINI_REQUEST_TIMEOUT_MS;
+  let retried = false;
+
+  while (true) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw new GeminiVisionError("timeout");
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, remainingMs);
+
+    try {
+      return await request(controller.signal);
+    } catch (error) {
+      clearTimeout(timeout);
+      const failure =
+        error instanceof GeminiVisionError
+          ? error
+          : new GeminiVisionError(
+              timedOut || controller.signal.aborted ? "timeout" : "network",
+              !timedOut && !controller.signal.aborted
+            );
+      const remainingAfterBackoff =
+        deadline - Date.now() - GEMINI_RETRY_BACKOFF_MS;
+
+      if (
+        !retried &&
+        failure.retryable &&
+        remainingAfterBackoff >= GEMINI_RETRY_MIN_REMAINING_MS
+      ) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, GEMINI_RETRY_BACKOFF_MS)
+        );
+        if (deadline - Date.now() >= GEMINI_RETRY_MIN_REMAINING_MS) {
+          retried = true;
+          continue;
+        }
+      }
+
+      throw failure;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 export async function analyzeImageAtmosphere(
   base64Data: string,
   mediaType: "image/jpeg" | "image/png" | "image/webp",
@@ -241,7 +322,7 @@ export async function analyzeImageAtmosphere(
 ): Promise<VisualAtmosphere> {
   const apiKey = process.env.LLM_API_KEY;
   if (!apiKey) {
-    throw new Error("LLM_API_KEY is not configured in Convex environment variables.");
+    throw new GeminiVisionError("network");
   }
 
   const cleanBase64 = base64Data.includes(",")
@@ -264,7 +345,7 @@ Analyze this ${mode === "screenshot" ? "saved screenshot or social photo" : "cap
 }
 Be strictly grounded in what is actually visible in the image. Never invent a venue name if none is visible.`;
 
-  const json = await withGeminiTimeout(async (signal) => {
+  const json = await withGeminiRetry(async (signal) => {
     const res = await fetch(
       `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
       {
@@ -295,23 +376,35 @@ Be strictly grounded in what is actually visible in the image. Never invent a ve
     );
 
     if (!res.ok) {
-      const err = await res.text().catch(() => "");
-      throw new Error(`Gemini vision failed (${res.status}): ${err.slice(0, 300)}`);
+      throw new GeminiVisionError(
+        `http ${res.status}`,
+        res.status === 429 || res.status >= 500
+      );
     }
 
-    return (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
+    try {
+      return (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+    } catch (error) {
+      if (signal.aborted) throw new GeminiVisionError("timeout");
+      if (error instanceof SyntaxError) throw new GeminiVisionError("parse");
+      throw new GeminiVisionError("network", true);
+    }
   });
 
   const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) {
-    throw new Error("Gemini vision returned empty response.");
-  }
+  if (typeof rawText !== "string" || !rawText.trim())
+    throw new GeminiVisionError("parse");
 
-  const parsed = JSON.parse(rawText) as Partial<VisualAtmosphere>;
+  let parsed: Partial<VisualAtmosphere>;
+  try {
+    parsed = JSON.parse(rawText) as Partial<VisualAtmosphere>;
+  } catch {
+    throw new GeminiVisionError("parse");
+  }
   return {
     moodHeadline: parsed.moodHeadline || "Atmospheric moment",
     moodDescription:
