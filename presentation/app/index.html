@@ -802,7 +802,7 @@ const HOME=[
   {id:"h4",img:"old-city",venue:"Al Fahidi courtyard café",verified:false,handle:"slowdubai",platform:"Instagram",loc:"Al Fahidi, Dubai",km:7.4,approx:true,cost:null,price:null,insight:"Tucked behind the wind towers — the creator only tagged the neighbourhood.",adv:.7,moods:["Hidden cafés","Cheap eats"],tags:["unhurried","airy"],x:70,y:22},
   {id:"h5",img:"sea-terrace",venue:"Marea Terrace",verified:true,handle:"saltandsaffron",platform:"Instagram",loc:"Dubai Marina",km:22,cost:125,price:"AED 250 for two",insight:"Book the 7:30 slot; the terrace catches the last orange light off the water.",adv:.5,moods:["Date night","Golden hour"],tags:["warm","intimate","candlelit","coastal"],x:14,y:74},
   {id:"h6",img:"marina",venue:"Marina Walk dhow cruise",verified:true,handle:"weekendinuae",platform:"YouTube",loc:"Dubai Marina",km:21.5,approx:true,cost:120,price:"From AED 120",insight:"Take the 8pm sailing — the towers light up as you pass under them.",adv:.55,moods:["Late night","Date night"],tags:["nocturnal","coastal"],x:18,y:68},
-  {id:"h7",img:"sunset-beach",venue:"Kite Beach shack",verified:true,handle:"saltyhaze",platform:"TikTok",loc:"Umm Suqeim, Dubai",km:12.4,cost:null,price:null,insight:"Bring a towel and stay for sunset — it's busiest just after the call to prayer.",adv:.6,moods:["Golden hour","Cheap eats"],tags:["bright","airy","coastal"],x:30,y:56}
+  {id:"h7",img:"sunset-beach",venue:"Kite Beach Shack",verified:true,handle:"saltyhaze",platform:"TikTok",loc:"Umm Suqeim, Dubai",km:12.4,cost:null,price:null,insight:"Bring a towel and stay for sunset — it's busiest just after the call to prayer.",adv:.6,moods:["Golden hour","Cheap eats"],tags:["bright","airy","coastal"],x:30,y:56}
 ];
 const CHIPS=[["Golden hour","golden hour"],["Hidden cafés","hidden cafés"],["Late night","late night"],["Rooftops","rooftop places"],["Cheap eats","cheap eats"],["Date night","date night"]];
 const H={chip:null,query:null,budget:null,gps:"off",focus:null,items:[]};
@@ -917,11 +917,11 @@ const MEMBERS=[["You","#c96a4b"],["Sara","#718574"],["Omar","#756954"]];
 const B={tab:"Collect",analyzed:false,working:false,added:false,posts:[
   {m:"You",img:"latte",pf:"Instagram",title:"Kulture House",st:"ready"},
   {m:"Sara",img:"skyline",pf:"TikTok",title:"Level 43 Sky Lounge",st:"ready"},
-  {m:"Omar",img:"sunset-beach",pf:"YouTube",title:"Kite Beach shack",st:"ready"},
+  {m:"Omar",img:"sunset-beach",pf:"YouTube",title:"Kite Beach Shack",st:"ready"},
   {m:"Sara",img:"garden-cafe",pf:"Instagram",title:"Venue not named",st:"ready"}]};
 const STOPS=[
   {t:"Afternoon",m:"You",img:"latte",v:"Kulture House",a:"Jumeirah 1",why:"All three of you saved soft, sun-lit places — start slow here.",p:"Flat white AED 24",next:"≈ 4.1 km to next",x:38,y:44},
-  {t:"Sunset",m:"Omar",img:"sunset-beach",v:"Kite Beach shack",a:"Umm Suqeim",why:"The strongest shared signal is sunset; this is where it peaks.",p:null,next:"≈ 11.8 km to next",x:30,y:56},
+  {t:"Sunset",m:"Omar",img:"sunset-beach",v:"Kite Beach Shack",a:"Umm Suqeim",why:"The strongest shared signal is sunset; this is where it peaks.",p:null,next:"≈ 11.8 km to next",x:30,y:56},
   {t:"Late evening",m:"Sara",img:"skyline",v:"Level 43 Sky Lounge",a:"Sheikh Zayed Rd",why:"Ends on the city view two of you saved.",p:"Mocktails from AED 55",next:null,x:56,y:36}];
 function bmsg(t){const el=$("bMsg"); el.textContent=t; el.classList.remove("on"); void el.offsetWidth; el.classList.add("on")}
 function renderBlend(){
