@@ -1177,7 +1177,7 @@ export function App() {
           />
         )}
         <HomeVoiceAssistant
-          visible={view === "home"}
+          visible={view === "home" && import.meta.env.VITE_ENABLE_VOICE === "1"}
           city={activeCity}
           tasteSummary={voiceTasteSummary}
           currentPlace={voiceCurrentPlace}
