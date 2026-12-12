@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   ArrowLeft,
   Camera,
@@ -15,6 +15,7 @@ import {
 } from "../lib/device";
 import { compressImageFromBlob, type PreparedImage } from "../lib/image";
 import type { Id } from "../../convex/_generated/dataModel";
+import { AddFromLinkForm, type AddFromLinkResult } from "./AddFromLinkForm";
 
 const PLATFORM_LABEL: Record<string, string> = {
   instagram: "Instagram",
@@ -67,6 +68,9 @@ interface SavedScreenProps {
   onError: (msg: string) => void;
   onRemove: (id: Id<"savedInspirations">) => Promise<void>;
   onImportScreenshot: (img: PreparedImage) => void;
+  onAddFromLink: (url: string) => Promise<AddFromLinkResult>;
+  onLinkSaved: (savedId: Id<"savedInspirations">) => void;
+  highlightedSavedId: Id<"savedInspirations"> | null;
 }
 
 export function SavedScreen({
@@ -80,8 +84,22 @@ export function SavedScreen({
   onError,
   onRemove,
   onImportScreenshot,
+  onAddFromLink,
+  onLinkSaved,
+  highlightedSavedId,
 }: SavedScreenProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef(new Map<string, HTMLElement>());
+  const lastScrolledId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedSavedId) return;
+    const id = String(highlightedSavedId);
+    const item = itemRefs.current.get(id);
+    if (!item || lastScrolledId.current === id) return;
+    lastScrolledId.current = id;
+    item.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightedSavedId, items]);
 
   // Genuine contextual rediscovery: only surface nearby saved places when GPS + real coordinates exist
   const nearbySaved = userCoords
@@ -203,6 +221,8 @@ export function SavedScreen({
           gap: 16,
         }}
       >
+        <AddFromLinkForm onAdd={onAddFromLink} onSaved={onLinkSaved} />
+
         {gpsState !== "on" && (
           <div
             style={{
@@ -326,7 +346,7 @@ export function SavedScreen({
                 margin: "0 0 22px",
               }}
             >
-              Save places you discover through Vibe-Shutter or import screenshots from Instagram and TikTok to build your collection.
+              Save a video link or import a screenshot to build your collection.
             </p>
             <button
               onClick={onBack}
@@ -351,11 +371,22 @@ export function SavedScreen({
             {items.map((item) => (
               <article
                 key={item._id}
+                ref={(element) => {
+                  if (element) itemRefs.current.set(String(item._id), element);
+                  else itemRefs.current.delete(String(item._id));
+                }}
                 onClick={item.captureId ? () => onOpen(item) : undefined}
                 style={{
                   borderRadius: 20,
                   background: "#ECE5DA",
-                  border: "1px solid rgba(24,22,19,0.08)",
+                  border:
+                    highlightedSavedId === item._id
+                      ? "1px solid rgba(201,106,75,0.68)"
+                      : "1px solid rgba(24,22,19,0.08)",
+                  boxShadow:
+                    highlightedSavedId === item._id
+                      ? "0 0 0 3px rgba(201,106,75,0.14)"
+                      : undefined,
                   overflow: "hidden",
                   display: "flex",
                   flexDirection: "column",
@@ -459,6 +490,17 @@ export function SavedScreen({
                           <span>{item.locationAddress || item.locationCity || item.subtitle}</span>
                         </div>
                       )}
+                      {item.priceMention && (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            fontSize: 11,
+                            color: "rgba(24,22,19,0.58)",
+                          }}
+                        >
+                          Creator-stated · {item.priceMention}
+                        </div>
+                      )}
                     </div>
 
                     {item.creatorInsight && (
@@ -539,7 +581,15 @@ export function SavedScreen({
                               : "Creator video ↗"}
                           </a>
                         )}
-                        {item.kind === "venue" && (
+                        {item.kind === "venue" &&
+                          item.venueVerified &&
+                          Boolean(
+                            item.locationName ||
+                              item.locationAddress ||
+                              item.locationCity ||
+                              (item.latitude !== undefined &&
+                                item.longitude !== undefined)
+                          ) && (
                           <button
                             onClick={(event) => {
                               event.stopPropagation();

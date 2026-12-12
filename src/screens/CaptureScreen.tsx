@@ -14,6 +14,9 @@ import {
 } from "../lib/image";
 import { getGpsStatusMessage, type GpsState } from "../lib/device";
 import { tap } from "../lib/haptics";
+import { extractFirstLink } from "../lib/socialLink";
+import type { AddFromLinkResult } from "./AddFromLinkForm";
+import type { Id } from "../../convex/_generated/dataModel";
 
 interface CaptureScreenProps {
   city: string;
@@ -25,13 +28,13 @@ interface CaptureScreenProps {
   onInstall: () => void;
   onDismissInstallHint: () => void;
   onCapture: (img: PreparedImage, mode: "shutter" | "screenshot") => void;
+  onAddFromLink: (url: string) => Promise<AddFromLinkResult>;
+  onLinkSaved: (savedId: Id<"savedInspirations">) => void;
   shutterRef: React.MutableRefObject<(() => void) | null>;
 }
 
 const IMAGE_READ_ERROR =
   "Couldn't read that image. HEIC/RAW files aren't supported in this browser — try JPG, PNG or WebP.";
-const SOCIAL_LINK_ERROR =
-  "Links can't be resolved yet — paste or upload a screenshot of the post instead.";
 
 export function CaptureScreen({
   city,
@@ -43,6 +46,8 @@ export function CaptureScreen({
   onInstall,
   onDismissInstallHint,
   onCapture,
+  onAddFromLink,
+  onLinkSaved,
   shutterRef,
 }: CaptureScreenProps) {
   const isCoarsePointer =
@@ -59,6 +64,19 @@ export function CaptureScreen({
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
   const [flashPulse, setFlashPulse] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+
+  const handleLink = useCallback(
+    async (url: string) => {
+      try {
+        const result = await onAddFromLink(url);
+        if (result.ok) onLinkSaved(result.savedId);
+        else onError(result.reason);
+      } catch {
+        onError("Couldn't save this link. Try again.");
+      }
+    },
+    [onAddFromLink, onError, onLinkSaved]
+  );
 
   useEffect(() => {
     let active = true;
@@ -110,7 +128,7 @@ export function CaptureScreen({
     };
   }, [facingMode]);
 
-  // Support Ctrl+V pasting a screenshot directly into the viewfinder
+  // Accept pasted screenshots and supported social links in the viewfinder.
   useEffect(() => {
     const onPaste = async (e: ClipboardEvent) => {
       const clipboard = e.clipboardData;
@@ -133,15 +151,15 @@ export function CaptureScreen({
         }
         return;
       }
-      const text = clipboard.getData("text/plain");
-      if (/\b(?:instagram\.com|tiktok\.com|youtube\.com|youtu\.be)(?:[/:?#]|$)/i.test(text)) {
+      const link = extractFirstLink(clipboard.getData("text/plain"));
+      if (link) {
         e.preventDefault();
-        onError(SOCIAL_LINK_ERROR);
+        void handleLink(link);
       }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [onCapture, onError]);
+  }, [handleLink, onCapture, onError]);
 
   const handleShutter = useCallback(() => {
     tap();
@@ -189,17 +207,24 @@ export function CaptureScreen({
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (file?.type.startsWith("image/")) {
+      try {
+        const prepared = await compressImageFromBlob(file);
+        onCapture(prepared, "screenshot");
+      } catch {
+        onError(IMAGE_READ_ERROR);
+      }
+      return;
+    }
+    if (file) {
       onError(IMAGE_READ_ERROR);
       return;
     }
-    try {
-      const prepared = await compressImageFromBlob(file);
-      onCapture(prepared, "screenshot");
-    } catch {
-      onError(IMAGE_READ_ERROR);
-    }
+    const droppedText =
+      e.dataTransfer.getData("text/uri-list") ||
+      e.dataTransfer.getData("text/plain");
+    const link = extractFirstLink(droppedText);
+    if (link) void handleLink(link);
   };
 
   return (
@@ -293,10 +318,10 @@ export function CaptureScreen({
             }}
           >
             {cameraState === "denied"
-              ? "Enable camera permissions to shoot live moods, or drop any photo or screenshot below."
+              ? "Enable camera permissions to shoot live moods, or drop a photo or paste a video link below."
               : isCoarsePointer
-                ? "Upload a photo of lighting, a dish, or a screenshot of an Instagram/TikTok post."
-                : "Upload a photo of lighting, a dish, or a saved Instagram/TikTok screenshot—or press Ctrl+V to paste."}
+                ? "Upload a photo or screenshot, or paste a supported Instagram, TikTok or YouTube link."
+                : "Upload a photo or screenshot—or press Ctrl+V to paste an image or supported video link."}
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
             <button

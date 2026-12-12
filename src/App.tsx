@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useConvex, useMutation, useQuery } from "convex/react";
+import { X } from "lucide-react";
 import { api } from "./convex_api";
 import {
   buildDirectionsUrl,
@@ -11,6 +12,8 @@ import {
 import { friendlyError } from "./lib/errors";
 import { tap } from "./lib/haptics";
 import { compressImageFromBlob, type PreparedImage } from "./lib/image";
+import { extractFirstLink } from "./lib/socialLink";
+import { AddFromLinkForm } from "./screens/AddFromLinkForm";
 import { CaptureScreen } from "./screens/CaptureScreen";
 import { ProcessingScreen } from "./screens/ProcessingScreen";
 import {
@@ -128,10 +131,6 @@ interface SharedRecord {
 }
 
 const SHARE_CACHE = "motif-share";
-const SOCIAL_LINK_URL =
-  /(?:^|[^a-z0-9._-])(?:https?:\/\/)?(?:www\.)?(?:instagram\.com|tiktok\.com|youtube\.com|youtu\.be)(?:[/:?#\s)]|$)/i;
-const SOCIAL_LINK_ERROR =
-  "Links can't be resolved yet — paste or upload a screenshot of the post instead.";
 const SHARED_IMAGE_ERROR =
   "Couldn't read that image. HEIC/RAW files aren't supported in this browser — try JPG, PNG or WebP.";
 const IOS_INSTALL_HINT_KEY = "motif-ios-install-hint-shown-v1";
@@ -275,6 +274,9 @@ export function App() {
     useState<InstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [showIosInstallHint, setShowIosInstallHint] = useState(false);
+  const [showSaveLinkSheet, setShowSaveLinkSheet] = useState(false);
+  const [highlightedSavedId, setHighlightedSavedId] =
+    useState<Id<"savedInspirations"> | null>(null);
   const [shareRequested, setShareRequested] = useState(false);
   const [sharedRecord, setSharedRecord] = useState<SharedRecord | null>(null);
   const shareReadStarted = useRef(false);
@@ -332,6 +334,24 @@ export function App() {
   const forYou = useAction(api.recommend.forYou);
   const getVoiceSignedUrl = useAction(api.voice.getSignedUrl);
   const checkIntegrations = useAction(api.discoverActions.checkIntegrations);
+  const addFromLink = useAction(api.saved.addFromLink);
+
+  const addSavedFromLink = useCallback(
+    (url: string) => addFromLink({ deviceId, url }),
+    [addFromLink, deviceId]
+  );
+  const handleLinkSaved = useCallback(
+    (savedId: Id<"savedInspirations">) => {
+      setHighlightedSavedId(savedId);
+      setShowSaveLinkSheet(false);
+      navigateTo("saved");
+    },
+    [navigateTo]
+  );
+  const highlightSavedItem = useCallback(
+    (savedId: Id<"savedInspirations">) => setHighlightedSavedId(savedId),
+    []
+  );
 
   useEffect(() => {
     try {
@@ -766,20 +786,27 @@ export function App() {
         return;
       }
 
-      if (
-        sharedRecord &&
-        SOCIAL_LINK_URL.test(
-          `${sharedRecord.title} ${sharedRecord.text} ${sharedRecord.url}`
-        )
-      ) {
-        setErrorMsg(SOCIAL_LINK_ERROR);
+      const sharedUrl = sharedRecord
+        ? extractFirstLink(sharedRecord.url) ??
+          extractFirstLink(`${sharedRecord.title} ${sharedRecord.text}`)
+        : null;
+      if (sharedUrl) {
+        try {
+          const result = await addSavedFromLink(sharedUrl);
+          if (result.ok) handleLinkSaved(result.savedId);
+          else setErrorMsg(result.reason);
+        } catch (err) {
+          setErrorMsg(friendlyError(err));
+        }
       } else {
         setErrorMsg("Nothing to import from that share.");
       }
     })();
   }, [
+    addSavedFromLink,
     deviceId,
     handleCapture,
+    handleLinkSaved,
     profile,
     profileReady,
     shareRequested,
@@ -995,6 +1022,7 @@ export function App() {
               onOpenDiscovery={openHomeDiscovery}
               onOpenSavedItem={openSavedItemFromHome}
               onOpenBlend={openBlend}
+              onSaveVideoLink={() => setShowSaveLinkSheet(true)}
               onSteer={handleHomeSteer}
               onFocusChange={onHomeFocusChange}
               advanceSuggestionRef={nextSuggestionRef}
@@ -1020,6 +1048,8 @@ export function App() {
               onDismissInstallHint={dismissInstallHint}
               onError={(msg) => setErrorMsg(msg)}
               onCapture={handleCapture}
+              onAddFromLink={addSavedFromLink}
+              onLinkSaved={handleLinkSaved}
               shutterRef={captureShutterRef}
             />
           )}
@@ -1125,6 +1155,9 @@ export function App() {
                 }
               }}
               onImportScreenshot={(img) => handleCapture(img, "screenshot")}
+              onAddFromLink={addSavedFromLink}
+              onLinkSaved={highlightSavedItem}
+              highlightedSavedId={highlightedSavedId}
             />
           )}
 
@@ -1169,6 +1202,67 @@ export function App() {
             />
           )}
         </main>
+        {showSaveLinkSheet && view === "home" && (
+          <div
+            role="presentation"
+            onClick={() => setShowSaveLinkSheet(false)}
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 120,
+              display: "flex",
+              alignItems: "flex-end",
+              background: "rgba(0,0,0,0.62)",
+            }}
+          >
+            <section
+              aria-label="Save a video link"
+              onClick={(event) => event.stopPropagation()}
+              style={{
+                width: "100%",
+                padding: "20px 18px calc(var(--safe-bottom) + 18px)",
+                borderRadius: "24px 24px 0 0",
+                background: "#181613",
+                borderTop: "1px solid rgba(247,243,236,0.14)",
+                boxShadow: "0 -18px 55px rgba(0,0,0,0.32)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 14,
+                  color: "#F7F3EC",
+                }}
+              >
+                <h2 className="font-serif" style={{ margin: 0, fontSize: 24 }}>
+                  Save a video link
+                </h2>
+                <button
+                  onClick={() => setShowSaveLinkSheet(false)}
+                  aria-label="Close"
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 999,
+                    display: "grid",
+                    placeItems: "center",
+                    color: "#F7F3EC",
+                    background: "rgba(247,243,236,0.1)",
+                  }}
+                >
+                  <X size={17} />
+                </button>
+              </div>
+              <AddFromLinkForm
+                onAdd={addSavedFromLink}
+                onSaved={handleLinkSaved}
+                tone="dark"
+              />
+            </section>
+          </div>
+        )}
         {dockView && (
           <BottomDock
             active={dockView}

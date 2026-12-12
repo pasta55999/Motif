@@ -20,6 +20,8 @@ import type * as oriane from "../oriane.js";
 import type * as recommend from "../recommend.js";
 import type * as recommendData from "../recommendData.js";
 import type * as saved from "../saved.js";
+import type * as savedActions from "../savedActions.js";
+import type * as savedData from "../savedData.js";
 import type * as taste from "../taste.js";
 import type * as vision from "../vision.js";
 import type * as voice from "../voice.js";
@@ -43,6 +45,8 @@ declare const fullApi: ApiFromModules<{
   recommend: typeof recommend;
   recommendData: typeof recommendData;
   saved: typeof saved;
+  savedActions: typeof savedActions;
+  savedData: typeof savedData;
   taste: typeof taste;
   vision: typeof vision;
   voice: typeof voice;

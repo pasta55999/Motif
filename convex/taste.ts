@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 
 const DEFAULT_PROFILE = {
   city: "Dubai",
@@ -198,6 +198,7 @@ export const recordDiscoveryAction = mutation({
         venueVerified: discovery.venueVerified,
         thumbnailUrl: discovery.thumbnailUrl,
         platform: discovery.platform,
+        platformId: discovery.platformId,
         platformUrl: discovery.platformUrl,
         profileHandle: discovery.profileHandle,
         locationName: discovery.locationName,
@@ -252,6 +253,41 @@ export const recordDiscoveryAction = mutation({
       totalRejected,
       totalSaved,
     };
+  },
+});
+
+export const recordLinkSave = internalMutation({
+  args: {
+    deviceId: v.string(),
+    moods: v.array(v.string()),
+  },
+  handler: async (ctx, { deviceId, moods }) => {
+    let profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
+      .first();
+    if (!profile) {
+      const id = await ctx.db.insert("profiles", {
+        deviceId,
+        ...DEFAULT_PROFILE,
+        updatedAt: Date.now(),
+      });
+      profile = await ctx.db.get(id);
+    }
+    if (!profile) return;
+
+    const moodWeights = { ...profile.moodWeights };
+    for (const mood of [...new Set(moods)].slice(0, 5)) {
+      moodWeights[mood] = Math.max(
+        -5,
+        Math.min(10, (moodWeights[mood] ?? 0) + 1.2)
+      );
+    }
+    await ctx.db.patch(profile._id, {
+      moodWeights,
+      totalSaved: profile.totalSaved + 1,
+      updatedAt: Date.now(),
+    });
   },
 });
 

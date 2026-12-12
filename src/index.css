@@ -64,6 +64,16 @@ button:disabled {
   cursor: not-allowed;
 }
 
+@keyframes add-link-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.add-link-spin {
+  animation: add-link-spin 1s linear infinite;
+}
+
 /* Desktop presentation frame: full-screen on mobile, refined cinema frame on desktop */
 .motif-shell {
   width: 100%;

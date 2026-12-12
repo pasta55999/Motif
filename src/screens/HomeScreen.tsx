@@ -17,6 +17,7 @@ import {
 import {
   ArrowUpRight,
   Compass,
+  Link2,
   MapPin,
   Navigation,
   Sparkles,
@@ -67,6 +68,7 @@ interface HomeScreenProps {
   onOpenDiscovery: (discoveryId: Id<"discoveries">) => void;
   onOpenSavedItem: (item: SavedItem) => void;
   onOpenBlend: () => void;
+  onSaveVideoLink: () => void;
   onSteer: (steer?: RecommendationSteer, activeChip?: string | null) => void;
   onFocusChange: (discoveryId: Id<"discoveries"> | null) => void;
   advanceSuggestionRef: MutableRefObject<(() => Discovery | null) | null>;
@@ -169,6 +171,7 @@ export function HomeScreen({
   onOpenDiscovery,
   onOpenSavedItem,
   onOpenBlend,
+  onSaveVideoLink,
   onSteer,
   onFocusChange,
   advanceSuggestionRef,
@@ -383,6 +386,25 @@ export function HomeScreen({
             <strong>Blend with friends</strong>
           </span>
           <ArrowUpRight size={17} />
+        </button>
+
+        <button
+          onClick={onSaveVideoLink}
+          style={{
+            alignSelf: "flex-start",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 7,
+            padding: "8px 11px",
+            borderRadius: 999,
+            border: "1px solid rgba(247,243,236,0.16)",
+            color: "rgba(247,243,236,0.76)",
+            fontSize: 11.5,
+            fontWeight: 600,
+          }}
+        >
+          <Link2 size={14} />
+          Save a video link
         </button>
 
         <section className="home-moods" aria-label="Mood filters">

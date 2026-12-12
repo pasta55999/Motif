@@ -115,6 +115,7 @@ export default defineSchema({
     venueVerified: v.boolean(),
     thumbnailUrl: v.optional(v.string()),
     platform: v.optional(v.string()),
+    platformId: v.optional(v.string()),
     platformUrl: v.optional(v.string()),
     profileHandle: v.optional(v.string()),
     locationName: v.optional(v.string()),
@@ -133,6 +134,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_device", ["deviceId", "createdAt"])
+    .index("by_device_platform_post", ["deviceId", "platform", "platformId"])
     .index("by_discovery", ["discoveryId"]),
 
   orianeCache: defineTable({

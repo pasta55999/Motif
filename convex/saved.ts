@@ -1,5 +1,28 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { action, mutation, query } from "./_generated/server";
+
+type AddFromLinkResult =
+  | {
+      ok: true;
+      savedId: Id<"savedInspirations">;
+      venueName: string | null;
+    }
+  | {
+      ok: false;
+      reason: string;
+      savedId?: Id<"savedInspirations">;
+    };
+
+export const addFromLink = action({
+  args: {
+    deviceId: v.string(),
+    url: v.string(),
+  },
+  handler: async (ctx, args): Promise<AddFromLinkResult> =>
+    await ctx.runAction(internal.savedActions.addFromLink, args),
+});
 
 export const listSaved = query({
   args: { deviceId: v.string() },
