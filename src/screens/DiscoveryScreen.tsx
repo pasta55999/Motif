@@ -35,6 +35,7 @@ export interface DiscoveryItem {
   distanceKm?: number;
   estimatedDriveMin?: number;
   priceMention?: string;
+  priceAedMin?: number;
   priceIsEstimate: boolean;
   creatorInsight?: string;
   insightSource?: string;
@@ -56,7 +57,38 @@ export interface CaptureSummary {
   moodTags: string[];
   detectedVenueHint?: string;
   searchStrategy: string;
+  visionStatus?: "ok" | "fallback";
+  orianeStatus?: "ok" | "no_results" | "error";
+  notices?: string[];
 }
+
+type SteerMode = "default" | "closer_cheaper" | "more_adventurous";
+
+function orderItems(
+  items: DiscoveryItem[],
+  steer: SteerMode,
+  focusId?: Id<"discoveries">
+): DiscoveryItem[] {
+  const list = items.filter((i) => i.status !== "rejected");
+  if (steer === "closer_cheaper") {
+    const key = (i: DiscoveryItem) =>
+      (i.distanceKm ?? 1e4) * 10 + (i.priceAedMin ?? 1e4) / 100;
+    list.sort((a, b) => key(a) - key(b) || b.tasteScore - a.tasteScore);
+  } else if (steer === "more_adventurous") {
+    list.sort((a, b) => b.noveltyScore - a.noveltyScore || b.tasteScore - a.tasteScore);
+  }
+  if (focusId) {
+    const idx = list.findIndex((i) => i._id === focusId);
+    if (idx > 0) list.unshift(...list.splice(idx, 1));
+  }
+  return list;
+}
+
+const PLATFORM_LABEL: Record<string, string> = {
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+};
 
 interface DiscoveryScreenProps {
   capture: CaptureSummary;
@@ -68,6 +100,8 @@ interface DiscoveryScreenProps {
   ) => Promise<void>;
   onSaveUnidentified: () => Promise<void>;
   onOpenSaved: () => void;
+  previewDataUrl?: string;
+  focusDiscoveryId?: Id<"discoveries">;
 }
 
 export function DiscoveryScreen({
@@ -77,8 +111,12 @@ export function DiscoveryScreen({
   onAction,
   onSaveUnidentified,
   onOpenSaved,
+  previewDataUrl,
+  focusDiscoveryId,
 }: DiscoveryScreenProps) {
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [steer, setSteer] = useState<SteerMode>("default");
+  const [focusId, setFocusId] = useState(focusDiscoveryId);
+  const [noticesDismissed, setNoticesDismissed] = useState(false);
   const [showEmbed, setShowEmbed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showGestureHint, setShowGestureHint] = useState(true);
@@ -86,12 +124,27 @@ export function DiscoveryScreen({
   const pointerStartX = useRef<number | null>(null);
   const [savedUnidentified, setSavedUnidentified] = useState(false);
 
-  const visibleItems = items.filter((i) => i.status !== "rejected");
-  const current = visibleItems[activeIndex] ?? visibleItems[0];
+  const visibleItems = orderItems(items, steer, focusId);
+  const current = visibleItems[0];
+  const platformLabel = current ? PLATFORM_LABEL[current.platform] ?? "original post" : "";
+  const notices = noticesDismissed ? [] : capture.notices ?? [];
 
   const flashToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+    setTimeout(() => setToast(null), 2600);
+  };
+
+  const safeAction = async (
+    id: Id<"discoveries">,
+    action: Parameters<DiscoveryScreenProps["onAction"]>[1]
+  ): Promise<boolean> => {
+    try {
+      await onAction(id, action);
+      return true;
+    } catch {
+      flashToast("Couldn't reach motif's backend — try again");
+      return false;
+    }
   };
 
   const handleSteer = async (
@@ -100,26 +153,38 @@ export function DiscoveryScreen({
     if (!current) return;
     setShowEmbed(false);
     setShowGestureHint(false);
-    await onAction(current._id, action);
-    setActiveIndex(0);
+    setFocusId(undefined);
+    if (!(await safeAction(current._id, action))) return;
+    const rest = visibleItems.slice(1);
     if (action === "closer_cheaper") {
-      flashToast("Adjusted taste: closer & lighter spend");
+      setSteer("closer_cheaper");
+      const hasData = rest.some(
+        (i) => i.distanceKm !== undefined || i.priceAedMin !== undefined
+      );
+      flashToast(
+        hasData
+          ? "Closer & lower-spend picks first"
+          : "No distance or price data on these — next match"
+      );
     } else if (action === "more_adventurous") {
-      flashToast("Adjusted taste: more adventurous");
+      setSteer("more_adventurous");
+      flashToast("Lesser-known creators first");
     } else {
-      flashToast("Noted — refining your taste graph");
+      flashToast("Noted — fewer like this");
     }
   };
 
   const handleSave = async () => {
     if (!current) return;
-    await onAction(current._id, "saved");
-    flashToast("Saved to your collection");
+    if (current.status === "saved") {
+      flashToast("Already in Saved");
+      return;
+    }
+    if (await safeAction(current._id, "saved")) flashToast("Saved to your collection");
   };
 
   const handleGo = async () => {
     if (!current) return;
-    await onAction(current._id, "went");
     const url = buildDirectionsUrl({
       venueName: current.venueName,
       locationCity: current.locationCity,
@@ -128,7 +193,7 @@ export function DiscoveryScreen({
       longitude: current.longitude,
     });
     window.open(url, "_blank", "noopener,noreferrer");
-    flashToast("Taste graph updated — enjoy");
+    if (await safeAction(current._id, "went")) flashToast("Opened in Google Maps");
   };
 
   // Horizontal swipe gesture (left = closer/cheaper, right = more adventurous)
@@ -200,9 +265,9 @@ export function DiscoveryScreen({
         </div>
 
         <div style={{ textAlign: "center", maxWidth: 320, margin: "0 auto" }}>
-          {capture.previewDataUrl && (
+          {previewDataUrl && (
             <img
-              src={capture.previewDataUrl}
+              src={previewDataUrl}
               alt="Saved mood"
               style={{
                 width: 120,
@@ -229,7 +294,11 @@ export function DiscoveryScreen({
             ))}
           </div>
           <h2 className="font-serif" style={{ fontSize: 34, margin: "0 0 10px" }}>
-            {items.length === 0 ? "No verified venue yet" : "You've seen every match"}
+            {items.length > 0
+              ? "You've seen every match"
+              : capture.orianeStatus === "error"
+                ? "Oriane is unavailable"
+                : "No matching place yet"}
           </h2>
           <p
             style={{
@@ -239,18 +308,39 @@ export function DiscoveryScreen({
               margin: "0 0 24px",
             }}
           >
-            {items.length === 0
-              ? `We read "${capture.moodHeadline}" from your image, but Oriane returned no grounded local video match. We never invent places—save this feeling to revisit later or shoot another angle.`
-              : "Your feedback updated your taste graph. Capture a new mood or revisit your saved collection."}
+            {items.length > 0
+              ? "Your feedback updated your taste graph. Capture a new mood or revisit your saved collection."
+              : capture.orianeStatus === "error"
+                ? "motif couldn't search creator videos for this image, so there's nothing real to show. Save the feeling and try again in a moment."
+                : `Oriane found no creator videos that match this image closely enough. motif never invents places — save the feeling or try another angle.`}
           </p>
+          {(capture.notices ?? []).length > 0 && (
+            <p
+              style={{
+                fontSize: 12,
+                lineHeight: 1.5,
+                color: "rgba(247,243,236,0.5)",
+                margin: "-12px 0 22px",
+              }}
+            >
+              {(capture.notices ?? []).join(" ")}
+            </p>
+          )}
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {!savedUnidentified && (
+            {savedUnidentified ? (
+              <span style={{ fontSize: 13, color: "#7F9480", padding: "14px 0" }}>
+                Saved to your collection
+              </span>
+            ) : (
               <button
                 onClick={async () => {
-                  await onSaveUnidentified();
-                  setSavedUnidentified(true);
-                  flashToast("Saved feeling to your collection");
+                  try {
+                    await onSaveUnidentified();
+                    setSavedUnidentified(true);
+                  } catch {
+                    setSavedUnidentified(false);
+                  }
                 }}
                 style={{
                   padding: "14px 20px",
@@ -261,7 +351,7 @@ export function DiscoveryScreen({
                   fontWeight: 600,
                 }}
               >
-                Save this inspiration anyway
+                Save this feeling
               </button>
             )}
             <button
@@ -308,7 +398,7 @@ export function DiscoveryScreen({
       <div
         style={{
           position: "absolute",
-          inset: 0,
+          inset: showEmbed && current.embedUrl ? "72px 0 150px 0" : 0,
           transform: `translateX(${dragX * 0.35}px) rotate(${dragX * 0.015}deg)`,
           transition: dragX === 0 ? "transform 0.35s cubic-bezier(0.22,1,0.36,1)" : "none",
         }}
@@ -459,7 +549,7 @@ export function DiscoveryScreen({
             }}
           >
             {showEmbed ? <X size={15} /> : <Play size={14} fill="currentColor" />}
-            <span>{showEmbed ? "Close" : "Reel"}</span>
+            <span>{showEmbed ? "Close" : "Play"}</span>
           </button>
         ) : (
           <a
@@ -480,6 +570,37 @@ export function DiscoveryScreen({
           </a>
         )}
       </header>
+
+      {notices.length > 0 && !showEmbed && (
+        <div
+          style={{
+            position: "absolute",
+            top: 72,
+            left: 16,
+            right: 16,
+            zIndex: 20,
+            padding: "9px 12px",
+            borderRadius: 14,
+            background: "rgba(14,13,12,0.82)",
+            border: "1px solid rgba(247,243,236,0.14)",
+            fontSize: 11.5,
+            lineHeight: 1.45,
+            color: "rgba(247,243,236,0.78)",
+            display: "flex",
+            gap: 8,
+            alignItems: "flex-start",
+          }}
+        >
+          <span style={{ flex: 1 }}>{notices.join(" ")}</span>
+          <button
+            onClick={() => setNoticesDismissed(true)}
+            aria-label="Dismiss notice"
+            style={{ padding: "0 2px", color: "rgba(247,243,236,0.7)" }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {/* Subtle Toast */}
       {toast && (
@@ -510,9 +631,12 @@ export function DiscoveryScreen({
         style={{
           position: "relative",
           zIndex: 15,
-          padding: "56px 20px calc(var(--safe-bottom) + 22px)",
-          background:
-            "linear-gradient(to top, rgba(14,13,12,0.96) 0%, rgba(14,13,12,0.82) 55%, rgba(14,13,12,0) 100%)",
+          padding: showEmbed
+            ? "14px 20px calc(var(--safe-bottom) + 18px)"
+            : "120px 20px calc(var(--safe-bottom) + 22px)",
+          background: showEmbed
+            ? "#0E0D0C"
+            : "linear-gradient(to top, rgba(14,13,12,0.98) 0%, rgba(14,13,12,0.92) 50%, rgba(14,13,12,0.78) 80%, rgba(14,13,12,0) 100%)",
           display: "flex",
           flexDirection: "column",
           gap: 12,
@@ -537,7 +661,7 @@ export function DiscoveryScreen({
                 background: current.venueVerified ? "#7F9480" : "#C96A4B",
               }}
             />
-            {current.venueVerified ? "Verified via creator video" : "Creator visual match"}
+            {current.venueVerified ? "Named in the creator's video" : "Visual match · venue unconfirmed"}
             {" · "}
             <a
               href={current.platformUrl}
@@ -556,7 +680,7 @@ export function DiscoveryScreen({
             </a>
           </span>
           <span>
-            {activeIndex + 1} / {visibleItems.length}
+            {visibleItems.length > 1 ? `${visibleItems.length - 1} more` : "last match"}
           </span>
         </div>
 
@@ -605,14 +729,14 @@ export function DiscoveryScreen({
                   fontSize: 12,
                 }}
               >
-                {current.priceMention} (est.)
+                {current.priceMention} · creator-quoted
               </span>
             )}
           </div>
         </div>
 
         {/* Single grounded creator insight */}
-        {current.creatorInsight && (
+        {current.creatorInsight && !showEmbed && (
           <p
             style={{
               margin: 0,
@@ -623,7 +747,17 @@ export function DiscoveryScreen({
               paddingLeft: 12,
             }}
           >
-            “{current.creatorInsight}”
+            {current.creatorInsight}
+            <span
+              style={{
+                display: "block",
+                marginTop: 4,
+                fontSize: 11,
+                color: "rgba(247,243,236,0.5)",
+              }}
+            >
+              Summarized from @{current.profileHandle}'s {platformLabel} post
+            </span>
           </p>
         )}
 
@@ -701,10 +835,26 @@ export function DiscoveryScreen({
           </button>
         </div>
 
+        {showEmbed && (
+          <a
+            href={current.platformUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              fontSize: 11.5,
+              color: "rgba(247,243,236,0.55)",
+              textAlign: "center",
+              textDecoration: "none",
+            }}
+          >
+            Playback is controlled by {platformLabel}. Not loading? Open it there ↗
+          </a>
+        )}
+
         {/* Discoverable Gesture & Steer Controls (never hidden-gesture-only) */}
         <div
           style={{
-            display: "flex",
+            display: showEmbed ? "none" : "flex",
             alignItems: "center",
             justifyContent: "space-between",
             paddingTop: 2,
