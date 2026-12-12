@@ -416,7 +416,7 @@ document.querySelectorAll(".try").forEach(b=>b.addEventListener("click",()=>{
   else if(b.dataset.cmd) send({cmd:b.dataset.cmd}); else send({cmd:"show",screen:b.dataset.screen});
 }));
 const LBL={home:"Home",blend:"Blend with friends",capture:"the camera",processing:"reading the mood",discovery:"creator-video discovery",saved:"your Saved collection",taste:"the Taste Graph"};
-window.addEventListener("message",e=>{const d=e.data||{}; if(d.source!=="motif-demo") return;
+window.addEventListener("message",e=>{const d=e.data||{}; if(e.source!==phone.contentWindow||d.source!=="motif-demo") return;
   if(d.type==="screen") document.getElementById("nowLbl").textContent="Now showing: "+(LBL[d.screen]||d.screen);
 });
 </script>

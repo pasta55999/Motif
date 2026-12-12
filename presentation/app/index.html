@@ -971,6 +971,7 @@ $("blend").addEventListener("click",e=>{
 
 /* parent control (for the guided buttons on the page) */
 window.addEventListener("message",e=>{
+  if(e.source!==parent) return;
   const d=e.data||{}; if(d.target!=="motif-demo") return;
   if(d.cmd==="scene"){ const i=SCENES.findIndex(s=>s.id===d.id); if(i<0) return;
     if(SCENES[i].mode==="screenshot"){ show("capture"); $("sheet").classList.add("on") } else { S.scene=i; renderScenes(); show("capture") } }
