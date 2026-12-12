@@ -34,6 +34,7 @@ export interface DiscoveryItem {
   locationCountryCode?: string;
   locationAddress?: string;
   hasVenueLevelLocation?: boolean;
+  locationCoordinatesSource?: string;
   latitude?: number;
   longitude?: number;
   distanceKm?: number;
@@ -72,8 +73,7 @@ function orderItems(
   items: DiscoveryItem[],
   steer: SteerMode,
   focusId: Id<"discoveries"> | undefined,
-  skipped: Set<Id<"discoveries">>,
-  city: string
+  skipped: Set<Id<"discoveries">>
 ): DiscoveryItem[] {
   const list = items.filter(
     (item) =>
@@ -81,7 +81,7 @@ function orderItems(
       item._id === focusId
   );
   const locationOrder = (a: DiscoveryItem, b: DiscoveryItem) =>
-    Number(hasVenueLevelText(b, city)) - Number(hasVenueLevelText(a, city));
+    Number(hasSpecificLocation(b)) - Number(hasSpecificLocation(a));
   if (steer === "closer_cheaper") {
     const key = (i: DiscoveryItem) =>
       (i.distanceKm ?? 1e4) * 10 + (i.priceAedMin ?? 1e4) / 100;
@@ -114,18 +114,18 @@ function normalizeLocationText(value: string): string {
 
 function isSpecificLocationText(
   value: string | undefined,
-  item: DiscoveryItem,
-  city: string
+  item: DiscoveryItem
 ): boolean {
   if (!value?.trim()) return false;
   const generic = new Set(
     [
-      city,
-      item.locationCity,
       item.locationCountry,
       item.locationCountryCode,
+      "United Arab Emirates",
+      "UAE",
+      "Emirates",
       ...(item.locationCountryCode?.toUpperCase() === "AE"
-        ? ["AE", "UAE", "United Arab Emirates", "Emirates"]
+        ? ["AE"]
         : []),
     ]
       .filter((part): part is string => Boolean(part?.trim()))
@@ -140,12 +140,50 @@ function isSpecificLocationText(
   return !(parts.length > 1 && parts.every((part) => generic.has(part)));
 }
 
+function isSpecificVenueName(
+  value: string | undefined,
+  item: DiscoveryItem,
+  city: string
+): boolean {
+  if (!value?.trim()) return false;
+  const generic = new Set(
+    [
+      city,
+      item.locationCity,
+      item.locationCountry,
+      item.locationCountryCode,
+      "United Arab Emirates",
+      "UAE",
+      "Emirates",
+    ]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .map(normalizeLocationText)
+  );
+  const normalized = normalizeLocationText(value);
+  if (generic.has(normalized)) return false;
+  const parts = value
+    .split(/[,|·]/)
+    .map(normalizeLocationText)
+    .filter(Boolean);
+  return !(parts.length > 1 && parts.every((part) => generic.has(part)));
+}
+
+function hasSpecificLocation(item: DiscoveryItem): boolean {
+  return (
+    (item.locationCoordinatesSource === "platform" &&
+      item.latitude !== undefined &&
+      item.longitude !== undefined) ||
+    isSpecificLocationText(item.locationAddress, item) ||
+    isSpecificLocationText(item.locationCity, item) ||
+    isSpecificLocationText(item.locationName, item)
+  );
+}
+
 function hasVenueLevelText(item: DiscoveryItem, city: string): boolean {
   return (
-    item.hasVenueLevelLocation ??
-    (item.venueVerified ||
-      isSpecificLocationText(item.locationAddress, item, city) ||
-      isSpecificLocationText(item.locationName, item, city))
+    item.venueVerified ||
+    isSpecificLocationText(item.locationAddress, item) ||
+    isSpecificVenueName(item.locationName, item, city)
   );
 }
 
@@ -168,6 +206,7 @@ interface DiscoveryScreenProps {
   previewDataUrl?: string;
   focusDiscoveryId?: Id<"discoveries">;
   savedDiscoveryIds: Set<Id<"discoveries">>;
+  savedPlatformUrls: Set<string>;
   city: string;
 }
 
@@ -181,6 +220,7 @@ export function DiscoveryScreen({
   previewDataUrl,
   focusDiscoveryId,
   savedDiscoveryIds,
+  savedPlatformUrls,
   city,
 }: DiscoveryScreenProps) {
   const [steer, setSteer] = useState<SteerMode>("default");
@@ -196,10 +236,14 @@ export function DiscoveryScreen({
   );
   const [savedUnidentified, setSavedUnidentified] = useState(false);
 
-  const visibleItems = orderItems(items, steer, focusId, skipped, city);
+  const visibleItems = orderItems(items, steer, focusId, skipped);
   const current = visibleItems[0];
   const currentIsSaved = current
-    ? savedDiscoveryIds.has(current._id)
+    ? savedDiscoveryIds.has(current._id) ||
+      savedPlatformUrls.has(current.platformUrl)
+    : false;
+  const currentHasSpecificLocation = current
+    ? hasSpecificLocation(current)
     : false;
   const currentHasVenueText = current
     ? hasVenueLevelText(current, city)
@@ -803,10 +847,41 @@ export function DiscoveryScreen({
               color: "rgba(247,243,236,0.76)",
             }}
           >
-            {(current.locationCity || current.locationAddress) && (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <MapPin size={13} color="#C96A4B" />
-                {current.locationAddress || current.locationCity}
+            {(current.locationAddress ||
+              current.locationCity ||
+              current.locationName ||
+              current.locationCountry ||
+              (current.venueVerified && !currentHasSpecificLocation)) && (
+              <span
+                style={{
+                  display: "inline-flex",
+                  flexDirection: "column",
+                  alignItems: "flex-start",
+                  gap: 4,
+                }}
+              >
+                {(current.locationAddress ||
+                  current.locationCity ||
+                  current.locationName ||
+                  current.locationCountry) && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <MapPin size={13} color="#C96A4B" />
+                    {current.locationAddress ||
+                      current.locationCity ||
+                      current.locationName ||
+                      current.locationCountry}
+                  </span>
+                )}
+                {current.venueVerified && !currentHasSpecificLocation && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: "rgba(247,243,236,0.56)",
+                    }}
+                  >
+                    Location not specific — Maps may show several matches
+                  </span>
+                )}
               </span>
             )}
             {current.distanceKm !== undefined && (

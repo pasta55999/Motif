@@ -65,6 +65,7 @@ export default defineSchema({
     locationCountryCode: v.optional(v.string()),
     locationAddress: v.optional(v.string()),
     hasVenueLevelLocation: v.optional(v.boolean()),
+    locationCoordinatesSource: v.optional(v.string()),
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
     distanceKm: v.optional(v.number()),

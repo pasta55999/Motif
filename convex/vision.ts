@@ -172,6 +172,36 @@ export function isSpecificLocationName(
   return true;
 }
 
+export function isLocationDetailSpecific(
+  candidate: string | null | undefined,
+  location: LocationMetadata
+): boolean {
+  if (!candidate?.trim()) return false;
+
+  const genericLabels = new Set(
+    [
+      location.locationCountry,
+      location.locationCountryCode,
+      "United Arab Emirates",
+      "UAE",
+      "Emirates",
+    ]
+      .filter((label): label is string => Boolean(label?.trim()))
+      .map(normalizeLocationLabel)
+  );
+  if (location.locationCountryCode?.toUpperCase() === "AE") {
+    genericLabels.add("ae");
+  }
+
+  const normalized = normalizeLocationLabel(candidate);
+  if (genericLabels.has(normalized)) return false;
+  const parts = candidate
+    .split(/[,|·]/)
+    .map(normalizeLocationLabel)
+    .filter(Boolean);
+  return !(parts.length > 1 && parts.every((part) => genericLabels.has(part)));
+}
+
 export function isCreatorIdentity(
   candidate: string | null | undefined,
   profileHandle: string,

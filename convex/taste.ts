@@ -134,7 +134,13 @@ export const recordDiscoveryAction = mutation({
         .query("savedInspirations")
         .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
         .collect();
-      if (existingSaved.some((saved) => saved.discoveryId === discoveryId)) {
+      if (
+        existingSaved.some(
+          (saved) =>
+            saved.discoveryId === discoveryId ||
+            saved.platformUrl === discovery.platformUrl
+        )
+      ) {
         return {
           maxBudgetAed: profile.maxBudgetAed,
           maxDistanceKm: profile.maxDistanceKm,

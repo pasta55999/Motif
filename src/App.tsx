@@ -98,6 +98,15 @@ export function App() {
       ),
     [savedItems]
   );
+  const savedPlatformUrls = useMemo(
+    () =>
+      new Set(
+        savedItems
+          .map((item) => item.platformUrl)
+          .filter((url): url is string => Boolean(url))
+      ),
+    [savedItems]
+  );
   const discoveryData = useQuery(
     api.discover.getDiscoveriesForCapture,
     activeCaptureId ? { captureId: activeCaptureId } : "skip"
@@ -369,6 +378,7 @@ export function App() {
             capture={discoveryData.capture}
             items={discoveryData.items}
             savedDiscoveryIds={savedDiscoveryIds}
+            savedPlatformUrls={savedPlatformUrls}
             city={activeCity}
             onBackToCamera={() => navigateTo("capture")}
             onAction={async (discoveryId, action) => {

@@ -17,6 +17,7 @@ import {
   enrichOrianeResultsGrounded,
   extractGroundedVenueFromOriane,
   isCreatorIdentity,
+  isLocationDetailSpecific,
   isPriceGrounded,
   isSpecificLocationName,
   isVenueNameGrounded,
@@ -475,10 +476,17 @@ export const discoverFromImage = action({
       const finalAddress = groundedNeighborhood
         ? `${groundedNeighborhood}, ${item.locationCity || city}`
         : item.locationAddress ?? item.locationCompleteAddress ?? undefined;
+      const platformCoordinates =
+        item.locationCoordinatesSource === "platform"
+          ? item.locationCoordinates
+          : undefined;
+      const lat = platformCoordinates?.latitude;
+      const lon = platformCoordinates?.longitude;
       const hasVenueLevelLocation =
-        finalVenueVerified ||
-        isSpecificLocationName(finalAddress, item, city) ||
-        isSpecificLocationName(item.locationName, item, city);
+        isLocationDetailSpecific(finalAddress, item) ||
+        isLocationDetailSpecific(item.locationCity, item) ||
+        isLocationDetailSpecific(item.locationName, item) ||
+        (lat !== undefined && lon !== undefined);
 
       const { platformUrl, embedUrl } = buildPlatformUrl(
         item.platform,
@@ -486,12 +494,6 @@ export const discoverFromImage = action({
         item.profileHandle
       );
 
-      const platformCoordinates =
-        item.locationCoordinatesSource === "platform"
-          ? item.locationCoordinates
-          : undefined;
-      const lat = platformCoordinates?.latitude;
-      const lon = platformCoordinates?.longitude;
       let distanceKm: number | undefined;
       let estimatedDriveMin: number | undefined;
 
@@ -570,6 +572,9 @@ export const discoverFromImage = action({
         locationCountryCode: item.locationCountryCode ?? undefined,
         locationAddress: finalAddress,
         hasVenueLevelLocation,
+        locationCoordinatesSource: platformCoordinates
+          ? "platform"
+          : undefined,
         latitude: lat,
         longitude: lon,
         distanceKm,

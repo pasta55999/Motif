@@ -1,6 +1,64 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 
+function normalizeLocationLabel(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function isSpecificLocationText(
+  value: string | undefined,
+  location: {
+    locationCountry?: string;
+    locationCountryCode?: string;
+  }
+): boolean {
+  if (!value?.trim()) return false;
+  const genericLabels = new Set(
+    [
+      location.locationCountry,
+      location.locationCountryCode,
+      "United Arab Emirates",
+      "UAE",
+      "Emirates",
+    ]
+      .filter((label): label is string => Boolean(label?.trim()))
+      .map(normalizeLocationLabel)
+  );
+  if (location.locationCountryCode?.toUpperCase() === "AE") {
+    genericLabels.add("ae");
+  }
+
+  const normalized = normalizeLocationLabel(value);
+  if (genericLabels.has(normalized)) return false;
+  const parts = value
+    .split(/[,|·]/)
+    .map(normalizeLocationLabel)
+    .filter(Boolean);
+  return !(parts.length > 1 && parts.every((part) => genericLabels.has(part)));
+}
+
+function hasSpecificLocation(item: {
+  locationName?: string;
+  locationCity?: string;
+  locationCountry?: string;
+  locationCountryCode?: string;
+  locationAddress?: string;
+  locationCoordinatesSource?: string;
+  latitude?: number;
+  longitude?: number;
+}): boolean {
+  return (
+    (item.locationCoordinatesSource === "platform" &&
+      item.latitude !== undefined &&
+      item.longitude !== undefined) ||
+    [
+      item.locationName,
+      item.locationCity,
+      item.locationAddress,
+    ].some((value) => isSpecificLocationText(value, item))
+  );
+}
+
 export const getDiscoveriesForCapture = query({
   args: { captureId: v.id("captures") },
   handler: async (ctx, { captureId }) => {
@@ -10,10 +68,8 @@ export const getDiscoveriesForCapture = query({
       .withIndex("by_capture", (q) => q.eq("captureId", captureId))
       .collect();
     items.sort((a, b) => {
-      const aHasLocation =
-        a.hasVenueLevelLocation ?? (a.venueVerified || Boolean(a.locationAddress));
-      const bHasLocation =
-        b.hasVenueLevelLocation ?? (b.venueVerified || Boolean(b.locationAddress));
+      const aHasLocation = hasSpecificLocation(a);
+      const bHasLocation = hasSpecificLocation(b);
       return Number(bHasLocation) - Number(aHasLocation) || b.tasteScore - a.tasteScore;
     });
     return { capture, items };
@@ -121,6 +177,7 @@ export const persistCaptureAndDiscoveries = internalMutation({
         locationCountryCode: v.optional(v.string()),
         locationAddress: v.optional(v.string()),
         hasVenueLevelLocation: v.boolean(),
+        locationCoordinatesSource: v.optional(v.string()),
         latitude: v.optional(v.number()),
         longitude: v.optional(v.number()),
         distanceKm: v.optional(v.number()),
