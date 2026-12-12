@@ -1,0 +1,57 @@
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+
+export const listSaved = query({
+  args: { deviceId: v.string() },
+  handler: async (ctx, { deviceId }) => {
+    return await ctx.db
+      .query("savedInspirations")
+      .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
+      .order("desc")
+      .take(60);
+  },
+});
+
+export const listRecentCaptures = query({
+  args: { deviceId: v.string() },
+  handler: async (ctx, { deviceId }) => {
+    return await ctx.db
+      .query("captures")
+      .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
+      .order("desc")
+      .take(12);
+  },
+});
+
+export const saveUnidentifiedInspiration = mutation({
+  args: {
+    deviceId: v.string(),
+    captureId: v.optional(v.id("captures")),
+    title: v.string(),
+    subtitle: v.optional(v.string()),
+    thumbnailUrl: v.optional(v.string()),
+    moodTags: v.array(v.string()),
+    palette: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    return await ctx.db.insert("savedInspirations", {
+      deviceId: args.deviceId,
+      kind: "inspiration",
+      captureId: args.captureId,
+      title: args.title,
+      subtitle: args.subtitle,
+      venueVerified: false,
+      thumbnailUrl: args.thumbnailUrl,
+      moodTags: args.moodTags,
+      palette: args.palette,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+export const removeSaved = mutation({
+  args: { id: v.id("savedInspirations") },
+  handler: async (ctx, { id }) => {
+    await ctx.db.delete(id);
+  },
+});

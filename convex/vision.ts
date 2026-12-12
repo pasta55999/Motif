@@ -1,0 +1,305 @@
+"use node";
+
+export interface VisualAtmosphere {
+  moodHeadline: string;
+  moodDescription: string;
+  lighting: string;
+  setting: string;
+  palette: string[];
+  moodTags: string[];
+  placeSearchTerms: string[];
+  detectedVenueHint?: string;
+  detectedHandleHint?: string;
+  isScreenshot: boolean;
+}
+
+const GEMINI_ENDPOINT =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+
+export async function analyzeImageAtmosphere(
+  base64Data: string,
+  mediaType: "image/jpeg" | "image/png" | "image/webp",
+  mode: "shutter" | "screenshot",
+  city: string
+): Promise<VisualAtmosphere> {
+  const apiKey = process.env.LLM_API_KEY;
+  if (!apiKey) {
+    throw new Error("LLM_API_KEY is not configured in Convex environment variables.");
+  }
+
+  const cleanBase64 = base64Data.includes(",")
+    ? base64Data.split(",")[1]
+    : base64Data;
+
+  const prompt = `You are the visual perception engine for "motif", an editorial place-discovery app ("Find the feeling. Find the place.").
+Analyze this ${mode === "screenshot" ? "saved screenshot or social photo" : "captured real-world photo"} and return ONLY valid JSON (no markdown fences) with these exact fields:
+{
+  "moodHeadline": "2-4 poetic editorial words capturing the feeling (e.g. 'Warm terracotta dusk', 'Quiet sunlit linen', 'Late-night neon ramen')",
+  "moodDescription": "One concise sentence describing the atmosphere and what kind of real-world place matches this feeling.",
+  "lighting": "one of: warm-dim, golden-hour, bright-airy, moody-night, neon-electric, candlelight, natural-soft",
+  "setting": "short place archetype (e.g. 'intimate cafe', 'courtyard dining', 'rooftop lounge', 'listening bar', 'coastal terrace', 'artisan bakery', 'gallery space', 'street food counter')",
+  "palette": ["#HEX1", "#HEX2", "#HEX3"],
+  "moodTags": ["3 to 5 lowercase single-word or two-word atmosphere tags, e.g. warm, intimate, architectural, unhurried"],
+  "placeSearchTerms": ["3 short real-world venue search phrases suitable for finding matching social videos in ${city}, e.g. 'aesthetic cafe ${city}', 'hidden restaurant ${city}'"],
+  "detectedVenueHint": "If this is a screenshot or photo showing a specific venue/restaurant/cafe name, signage, or location tag, put that exact name here. Otherwise null.",
+  "detectedHandleHint": "If this is a social media screenshot showing an @handle, put the handle without @ here. Otherwise null.",
+  "isScreenshot": ${mode === "screenshot" ? "true" : "false"}
+}
+Be strictly grounded in what is actually visible in the image. Never invent a venue name if none is visible.`;
+
+  const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: prompt },
+            {
+              inline_data: {
+                mime_type: mediaType,
+                data: cleanBase64,
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.35,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text().catch(() => "");
+    throw new Error(`Gemini vision failed (${res.status}): ${err.slice(0, 300)}`);
+  }
+
+  const json = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawText) {
+    throw new Error("Gemini vision returned empty response.");
+  }
+
+  const parsed = JSON.parse(rawText) as Partial<VisualAtmosphere>;
+  return {
+    moodHeadline: parsed.moodHeadline || "Atmospheric moment",
+    moodDescription:
+      parsed.moodDescription ||
+      "A distinct visual mood ready to match with real places nearby.",
+    lighting: parsed.lighting || "natural-soft",
+    setting: parsed.setting || "local spot",
+    palette:
+      Array.isArray(parsed.palette) && parsed.palette.length >= 2
+        ? parsed.palette.slice(0, 3)
+        : ["#C96A4B", "#262320", "#E8DFD3"],
+    moodTags:
+      Array.isArray(parsed.moodTags) && parsed.moodTags.length > 0
+        ? parsed.moodTags.slice(0, 5).map((t) => String(t).toLowerCase())
+        : ["warm", "atmospheric"],
+    placeSearchTerms:
+      Array.isArray(parsed.placeSearchTerms) && parsed.placeSearchTerms.length > 0
+        ? parsed.placeSearchTerms.slice(0, 3)
+        : [`aesthetic cafe ${city}`, `hidden gem ${city}`],
+    detectedVenueHint: parsed.detectedVenueHint || undefined,
+    detectedHandleHint: parsed.detectedHandleHint || undefined,
+    isScreenshot: Boolean(parsed.isScreenshot),
+  };
+}
+
+export interface ExtractedVenueMetadata {
+  venueName: string;
+  venueVerified: boolean;
+  priceMention?: string;
+  priceIsEstimate: boolean;
+  creatorInsight?: string;
+  insightSource?: "transcript" | "caption" | "onScreenText";
+  matchedMoodTags: string[];
+}
+
+export function extractGroundedVenueFromOriane(
+  item: {
+    locationName?: string | null;
+    locationCity?: string | null;
+    caption?: string | null;
+    title?: string | null;
+    profileHandle: string;
+    profileDisplayName?: string | null;
+    media?: Array<{
+      transcript?: string | null;
+      onScreenText?: string[] | null;
+    }> | null;
+    hashtags?: string[] | null;
+  },
+  moodTags: string[]
+): ExtractedVenueMetadata {
+  const transcript = (item.media ?? [])
+    .map((m) => m.transcript || "")
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  const onScreen = (item.media ?? [])
+    .flatMap((m) => m.onScreenText ?? [])
+    .filter(Boolean)
+    .join(" · ")
+    .trim();
+  const caption = (item.caption || item.title || "").trim();
+
+  // Strictly grounded venue name: prefer platform-tagged locationName
+  let venueName = "";
+  let venueVerified = false;
+  if (item.locationName && item.locationName.trim().length > 1) {
+    venueName = item.locationName.trim();
+    venueVerified = true;
+  } else {
+    // Look for explicit "📍 Place Name" pattern in caption
+    const pinMatch = caption.match(/📍\s*([^\n#@|•]{2,48})/);
+    if (pinMatch?.[1]) {
+      venueName = pinMatch[1].trim();
+      venueVerified = true;
+    } else if (item.locationCity) {
+      venueName = `${item.profileDisplayName || "@" + item.profileHandle} · ${item.locationCity}`;
+      venueVerified = false;
+    } else {
+      venueName = item.profileDisplayName || `@${item.profileHandle}`;
+      venueVerified = false;
+    }
+  }
+
+  // Strictly grounded price mention: only extract if explicitly stated in transcript/caption/onScreenText
+  const combinedText = `${transcript} ${caption} ${onScreen}`;
+  const priceRegex =
+    /(?:AED|Dhs?|USD|\$|€|£)\s?\d{1,4}(?:\s?[-–to]+\s?(?:AED|Dhs?|\$|€|£)?\s?\d{1,4})?|\d{1,4}\s?(?:AED|dirhams?|dhs)/i;
+  const priceMatch = combinedText.match(priceRegex);
+  const priceMention = priceMatch ? priceMatch[0].trim() : undefined;
+
+  // Strictly grounded short creator insight: take a clean sentence from transcript, then caption, then onScreenText
+  let creatorInsight: string | undefined;
+  let insightSource: "transcript" | "caption" | "onScreenText" | undefined;
+
+  if (transcript.length >= 20) {
+    const cleaned = transcript.replace(/\s+/g, " ").trim();
+    const firstSentence = cleaned.split(/(?<=[.!?])\s+/)[0] || cleaned;
+    creatorInsight =
+      firstSentence.length > 130
+        ? `${firstSentence.slice(0, 127).trim()}…`
+        : firstSentence;
+    insightSource = "transcript";
+  } else if (caption.length >= 16) {
+    const noTags = caption
+      .replace(/#\S+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (noTags.length >= 12) {
+      creatorInsight =
+        noTags.length > 130 ? `${noTags.slice(0, 127).trim()}…` : noTags;
+      insightSource = "caption";
+    }
+  } else if (onScreen.length >= 12) {
+    creatorInsight =
+      onScreen.length > 120 ? `${onScreen.slice(0, 117).trim()}…` : onScreen;
+    insightSource = "onScreenText";
+  }
+
+  // Match mood tags against text + hashtags
+  const lowerAll = `${combinedText} ${(item.hashtags ?? []).join(" ")}`.toLowerCase();
+  const matched = moodTags.filter((t) => lowerAll.includes(t.toLowerCase()));
+
+  return {
+    venueName,
+    venueVerified,
+    priceMention,
+    priceIsEstimate: true,
+    creatorInsight,
+    insightSource,
+    matchedMoodTags: matched.length > 0 ? matched : moodTags.slice(0, 2),
+  };
+}
+
+export interface GroundedEnrichment {
+  id: string;
+  venueName?: string | null;
+  venueVerified?: boolean;
+  neighborhood?: string | null;
+  priceMention?: string | null;
+  creatorInsight?: string | null;
+}
+
+/**
+ * Strictly grounded batch extraction over real Oriane results:
+ * extracts actual venue names (when platform locationName is just a city like "Dubai"),
+ * translates/condenses spoken creator transcripts into one concise English insight,
+ * and extracts explicitly mentioned prices. Never invents details not present in the input.
+ */
+export async function enrichOrianeResultsGrounded(
+  items: Array<{
+    id: string;
+    locationName?: string | null;
+    locationCity?: string | null;
+    caption?: string | null;
+    transcript?: string | null;
+    onScreenText?: string | null;
+    profileHandle: string;
+  }>
+): Promise<Map<string, GroundedEnrichment>> {
+  const map = new Map<string, GroundedEnrichment>();
+  const apiKey = process.env.LLM_API_KEY;
+  if (!apiKey || items.length === 0) return map;
+
+  const compact = items.map((it) => ({
+    id: it.id,
+    locationName: it.locationName || null,
+    locationCity: it.locationCity || null,
+    handle: it.profileHandle,
+    caption: (it.caption || "").slice(0, 420),
+    transcript: (it.transcript || "").slice(0, 500),
+    onScreenText: (it.onScreenText || "").slice(0, 200),
+  }));
+
+  const prompt = `You are extracting strictly grounded venue details from real social-media videos returned by Oriane.
+For each item in the JSON array below, extract ONLY facts explicitly present in caption, transcript, locationName, or onScreenText. NEVER invent a venue name, price, or quote.
+Return ONLY a JSON array of objects with exact keys:
+- "id": exact input id
+- "venueName": specific restaurant/cafe/venue/mall/spot name if explicitly named in the text or locationName (do NOT return just a city like "Dubai" or "UAE" if a specific venue is named; if no specific venue is named, return null)
+- "venueVerified": true if a specific real venue name was explicitly found in the source text/location, else false
+- "neighborhood": specific district/area if explicitly mentioned (e.g. "Healthcare City", "Al Quoz", "DIFC", "Al Barsha"), else null
+- "priceMention": explicit price mentioned by creator (e.g. "AED 36–40"), else null
+- "creatorInsight": one crisp, natural English sentence (max 110 chars) summarizing what the creator actually said/wrote about the vibe, dish, or tip (translate faithfully if Arabic/Tagalog/etc.; null if nothing meaningful)
+
+Input:
+${JSON.stringify(compact)}`;
+
+  try {
+    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.15,
+          responseMimeType: "application/json",
+        },
+      }),
+    });
+    if (!res.ok) return map;
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!raw) return map;
+    const arr = JSON.parse(raw) as GroundedEnrichment[];
+    if (Array.isArray(arr)) {
+      for (const row of arr) {
+        if (row?.id) map.set(row.id, row);
+      }
+    }
+  } catch {
+    // Fall back gracefully to deterministic extraction
+  }
+  return map;
+}

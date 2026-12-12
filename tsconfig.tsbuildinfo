@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/convex_api.ts","./src/main.tsx","./src/vite-env.d.ts","./src/lib/device.ts","./src/lib/image.ts","./src/screens/CaptureScreen.tsx","./src/screens/DiscoveryScreen.tsx","./src/screens/ProcessingScreen.tsx","./src/screens/SavedScreen.tsx","./src/screens/TasteScreen.tsx"],"version":"5.9.3"}
