@@ -16,6 +16,36 @@ import { TasteScreen } from "./screens/TasteScreen";
 import type { Id } from "../convex/_generated/dataModel";
 
 type View = "capture" | "processing" | "discovery" | "saved" | "taste";
+const DISCOVERY_SESSION_KEY = "motif_discovery_session_v1";
+
+interface PersistedDiscoveryState {
+  activeCaptureId: Id<"captures">;
+  focusDiscoveryId: Id<"discoveries"> | null;
+}
+
+function readPersistedDiscovery(): PersistedDiscoveryState | null {
+  try {
+    const stored = sessionStorage.getItem(DISCOVERY_SESSION_KEY);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored) as {
+      view?: unknown;
+      activeCaptureId?: unknown;
+      focusDiscoveryId?: unknown;
+    };
+    if (parsed.view !== "discovery" || typeof parsed.activeCaptureId !== "string") {
+      return null;
+    }
+    return {
+      activeCaptureId: parsed.activeCaptureId as Id<"captures">,
+      focusDiscoveryId:
+        typeof parsed.focusDiscoveryId === "string"
+          ? (parsed.focusDiscoveryId as Id<"discoveries">)
+          : null,
+    };
+  } catch {
+    return null;
+  }
+}
 
 interface IntegrationStatus {
   backendReachable: boolean;
@@ -28,10 +58,16 @@ interface IntegrationStatus {
 export function App() {
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const processingRef = useRef(false);
-  const [view, setView] = useState<View>("capture");
-  const [activeCaptureId, setActiveCaptureId] = useState<Id<"captures"> | null>(null);
-  const [focusDiscoveryId, setFocusDiscoveryId] =
-    useState<Id<"discoveries"> | null>(null);
+  const [initialDiscovery] = useState(readPersistedDiscovery);
+  const [view, setView] = useState<View>(() =>
+    initialDiscovery ? "discovery" : "capture"
+  );
+  const [activeCaptureId, setActiveCaptureId] = useState<Id<"captures"> | null>(
+    initialDiscovery?.activeCaptureId ?? null
+  );
+  const [focusDiscoveryId, setFocusDiscoveryId] = useState<
+    Id<"discoveries"> | null
+  >(initialDiscovery?.focusDiscoveryId ?? null);
   const [pendingPreview, setPendingPreview] = useState<{
     previewDataUrl: string;
     mode: "shutter" | "screenshot";
@@ -46,8 +82,22 @@ export function App() {
   const [integrationStatus, setIntegrationStatus] =
     useState<IntegrationStatus | null>(null);
 
+  const navigateTo = useCallback((nextView: View) => {
+    if (nextView !== "capture") setErrorMsg(null);
+    setView(nextView);
+  }, []);
+
   const profile = useQuery(api.taste.getProfile, { deviceId });
   const savedItems = useQuery(api.saved.listSaved, { deviceId }) ?? [];
+  const savedDiscoveryIds = useMemo(
+    () =>
+      new Set<Id<"discoveries">>(
+        savedItems.flatMap((item) =>
+          item.discoveryId ? [item.discoveryId] : []
+        )
+      ),
+    [savedItems]
+  );
   const discoveryData = useQuery(
     api.discover.getDiscoveriesForCapture,
     activeCaptureId ? { captureId: activeCaptureId } : "skip"
@@ -62,6 +112,36 @@ export function App() {
 
   const discoverFromImage = useAction(api.discoverActions.discoverFromImage);
   const checkIntegrations = useAction(api.discoverActions.checkIntegrations);
+
+  useEffect(() => {
+    try {
+      if (view === "discovery" && activeCaptureId) {
+        sessionStorage.setItem(
+          DISCOVERY_SESSION_KEY,
+          JSON.stringify({
+            view: "discovery",
+            activeCaptureId,
+            focusDiscoveryId,
+          })
+        );
+      } else {
+        sessionStorage.removeItem(DISCOVERY_SESSION_KEY);
+      }
+    } catch {}
+  }, [activeCaptureId, focusDiscoveryId, view]);
+
+  useEffect(() => {
+    if (
+      view === "discovery" &&
+      activeCaptureId &&
+      discoveryData !== undefined &&
+      !discoveryData?.capture
+    ) {
+      setActiveCaptureId(null);
+      setFocusDiscoveryId(null);
+      navigateTo("capture");
+    }
+  }, [activeCaptureId, discoveryData, navigateTo, view]);
 
   useEffect(() => {
     void ensureProfile({ deviceId }).catch((err) =>
@@ -116,7 +196,7 @@ export function App() {
       setPendingPreview({ previewDataUrl: img.previewDataUrl, mode });
       setFocusDiscoveryId(null);
       setActiveCaptureId(null);
-      setView("processing");
+      navigateTo("processing");
 
       try {
         const res = await discoverFromImage({
@@ -130,10 +210,10 @@ export function App() {
           countryCodeOverride: profile?.countryCode,
         });
         setActiveCaptureId(res.captureId);
-        setView("discovery");
+        navigateTo("discovery");
       } catch (err) {
         setErrorMsg(friendlyError(err));
-        setView("capture");
+        navigateTo("capture");
       } finally {
         processingRef.current = false;
       }
@@ -141,6 +221,7 @@ export function App() {
     [
       deviceId,
       discoverFromImage,
+      navigateTo,
       profile?.city,
       profile?.countryCode,
       userCoords,
@@ -243,8 +324,8 @@ export function App() {
             savedCount={savedItems.length}
             latestSavedThumb={savedItems[0]?.thumbnailUrl}
             onCapture={handleCapture}
-            onOpenSaved={() => setView("saved")}
-            onOpenTaste={() => setView("taste")}
+            onOpenSaved={() => navigateTo("saved")}
+            onOpenTaste={() => navigateTo("taste")}
           />
         )}
 
@@ -256,7 +337,7 @@ export function App() {
           />
         )}
 
-        {view === "discovery" && discoveryData === undefined && (
+        {view === "discovery" && !discoveryData?.capture && (
           pendingPreview ? (
             <ProcessingScreen
               previewDataUrl={pendingPreview.previewDataUrl}
@@ -287,7 +368,9 @@ export function App() {
           <DiscoveryScreen
             capture={discoveryData.capture}
             items={discoveryData.items}
-            onBackToCamera={() => setView("capture")}
+            savedDiscoveryIds={savedDiscoveryIds}
+            city={activeCity}
+            onBackToCamera={() => navigateTo("capture")}
             onAction={async (discoveryId, action) => {
               try {
                 await recordDiscoveryAction({ deviceId, discoveryId, action });
@@ -315,7 +398,7 @@ export function App() {
                 throw new Error(message);
               }
             }}
-            onOpenSaved={() => setView("saved")}
+            onOpenSaved={() => navigateTo("saved")}
             previewDataUrl={pendingPreview?.previewDataUrl}
             focusDiscoveryId={focusDiscoveryId ?? undefined}
           />
@@ -327,14 +410,14 @@ export function App() {
             userCoords={userCoords}
             city={activeCity}
             gpsState={gpsState}
-            onBack={() => setView("capture")}
+            onBack={() => navigateTo("capture")}
             onRequestGps={requestGps}
             onOpen={(item) => {
               if (!item.captureId) return;
               setActiveCaptureId(item.captureId);
               setFocusDiscoveryId(item.discoveryId ?? null);
               setPendingPreview(null);
-              setView("discovery");
+              navigateTo("discovery");
             }}
             onError={(msg) => setErrorMsg(msg)}
             onRemove={async (id) => {
@@ -352,7 +435,7 @@ export function App() {
           <TasteScreen
             profile={profile}
             integrationStatus={integrationStatus}
-            onBack={() => setView("capture")}
+            onBack={() => navigateTo("capture")}
             onUpdate={async (patch) => {
               try {
                 await updatePreferences({ deviceId, ...patch });

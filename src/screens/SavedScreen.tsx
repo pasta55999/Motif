@@ -34,8 +34,12 @@ export interface SavedInspirationItem {
   platform?: string;
   platformUrl?: string;
   profileHandle?: string;
+  locationName?: string;
   locationCity?: string;
+  locationCountry?: string;
+  locationCountryCode?: string;
   locationAddress?: string;
+  hasVenueLevelLocation?: boolean;
   latitude?: number;
   longitude?: number;
   priceMention?: string;
@@ -261,8 +265,12 @@ export function SavedScreen({
                 window.open(
                   buildDirectionsUrl({
                     venueName: nearbySaved.item.title,
+                    venueVerified: nearbySaved.item.venueVerified,
+                    locationName: nearbySaved.item.locationName,
                     locationCity: nearbySaved.item.locationCity,
+                    locationCountry: nearbySaved.item.locationCountry,
                     locationAddress: nearbySaved.item.locationAddress,
+                    city,
                     latitude: nearbySaved.item.latitude,
                     longitude: nearbySaved.item.longitude,
                   }),
@@ -452,8 +460,24 @@ export function SavedScreen({
                           overflow: "hidden",
                         }}
                       >
-                        “{item.creatorInsight}”
+                        {item.creatorInsight}
                       </p>
+                    )}
+                    {item.creatorInsight && item.profileHandle && (
+                      <span
+                        style={{
+                          display: "block",
+                          marginTop: 4,
+                          fontSize: 10.5,
+                          color: "rgba(24,22,19,0.5)",
+                        }}
+                      >
+                        Summarized from @{item.profileHandle}'s{" "}
+                        {PLATFORM_LABEL[item.platform?.toLowerCase() ?? ""] ??
+                          item.platform ??
+                          "creator"}{" "}
+                        post
+                      </span>
                     )}
 
                     <div
@@ -508,8 +532,12 @@ export function SavedScreen({
                               window.open(
                                 buildDirectionsUrl({
                                   venueName: item.title,
+                                  venueVerified: item.venueVerified,
+                                  locationName: item.locationName,
                                   locationCity: item.locationCity,
+                                  locationCountry: item.locationCountry,
                                   locationAddress: item.locationAddress,
+                                  city,
                                   latitude: item.latitude,
                                   longitude: item.longitude,
                                 }),

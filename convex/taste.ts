@@ -176,7 +176,9 @@ export const recordDiscoveryAction = mutation({
 
     if (action === "went") {
       totalAccepted += 1;
-      await ctx.db.patch(discoveryId, { status: "went" });
+      await ctx.db.patch(discoveryId, {
+        status: discovery.status === "saved" ? "saved" : "went",
+      });
     } else if (action === "saved") {
       totalSaved += 1;
       await ctx.db.patch(discoveryId, { status: "saved" });
@@ -192,8 +194,12 @@ export const recordDiscoveryAction = mutation({
         platform: discovery.platform,
         platformUrl: discovery.platformUrl,
         profileHandle: discovery.profileHandle,
+        locationName: discovery.locationName,
         locationCity: discovery.locationCity,
+        locationCountry: discovery.locationCountry,
+        locationCountryCode: discovery.locationCountryCode,
         locationAddress: discovery.locationAddress,
+        hasVenueLevelLocation: discovery.hasVenueLevelLocation,
         latitude: discovery.latitude,
         longitude: discovery.longitude,
         priceMention: discovery.priceMention,
@@ -212,7 +218,9 @@ export const recordDiscoveryAction = mutation({
         adventurousness = Math.min(0.95, Number((adventurousness + 0.14).toFixed(2)));
       }
       await ctx.db.patch(discoveryId, {
-        status: "rejected",
+        ...(discovery.status === "saved" || discovery.status === "went"
+          ? {}
+          : { status: "rejected" as const }),
         rejectionAxis: action,
       });
     }

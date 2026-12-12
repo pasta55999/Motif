@@ -39,6 +39,7 @@ export interface OrianeContentResult {
   locationCountryCode?: string | null;
   locationCompleteAddress?: string | null;
   locationCoordinates?: { latitude: number; longitude: number } | null;
+  locationCoordinatesSource?: string | null;
   commentsGlobalSentimentPolarity?: number | null;
   media?: OrianeMedia[] | null;
 }

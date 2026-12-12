@@ -9,7 +9,13 @@ export const getDiscoveriesForCapture = query({
       .query("discoveries")
       .withIndex("by_capture", (q) => q.eq("captureId", captureId))
       .collect();
-    items.sort((a, b) => b.tasteScore - a.tasteScore);
+    items.sort((a, b) => {
+      const aHasLocation =
+        a.hasVenueLevelLocation ?? (a.venueVerified || Boolean(a.locationAddress));
+      const bHasLocation =
+        b.hasVenueLevelLocation ?? (b.venueVerified || Boolean(b.locationAddress));
+      return Number(bHasLocation) - Number(aHasLocation) || b.tasteScore - a.tasteScore;
+    });
     return { capture, items };
   },
 });
@@ -109,8 +115,12 @@ export const persistCaptureAndDiscoveries = internalMutation({
         publishedAt: v.optional(v.string()),
         venueName: v.string(),
         venueVerified: v.boolean(),
+        locationName: v.optional(v.string()),
         locationCity: v.optional(v.string()),
+        locationCountry: v.optional(v.string()),
+        locationCountryCode: v.optional(v.string()),
         locationAddress: v.optional(v.string()),
+        hasVenueLevelLocation: v.boolean(),
         latitude: v.optional(v.number()),
         longitude: v.optional(v.number()),
         distanceKm: v.optional(v.number()),

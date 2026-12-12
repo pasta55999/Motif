@@ -16,7 +16,9 @@ import {
   analyzeImageAtmosphere,
   enrichOrianeResultsGrounded,
   extractGroundedVenueFromOriane,
+  isCreatorIdentity,
   isPriceGrounded,
+  isSpecificLocationName,
   isVenueNameGrounded,
   type VisualAtmosphere,
 } from "./vision";
@@ -380,7 +382,11 @@ export const discoverFromImage = action({
     }
 
     const scoredDiscoveries = rawResults.map((item, idx) => {
-      const extracted = extractGroundedVenueFromOriane(item, atmosphere.moodTags);
+      const extracted = extractGroundedVenueFromOriane(
+        item,
+        atmosphere.moodTags,
+        city
+      );
       const enriched = enrichmentMap.get(item.id);
       const transcript = (item.media ?? [])
         .map((m) => m.transcript || "")
@@ -403,17 +409,50 @@ export const discoverFromImage = action({
         enriched?.venueName && enriched.venueName.trim().length > 1
           ? enriched.venueName.trim()
           : undefined;
-
-      const finalVenueName = enrichedVenueName ?? extracted.venueName;
-      const finalVenueVerified = enrichedVenueName
-        ? Boolean(
-            enriched?.venueVerified &&
-              isVenueNameGrounded(enrichedVenueName, sourceText)
-          )
-        : Boolean(
-            extracted.venueVerified &&
-              finalVenueName.toLowerCase() !== city.toLowerCase()
-          );
+      const groundedEnrichedVenueName =
+        enrichedVenueName &&
+        enriched?.venueVerified &&
+        isSpecificLocationName(enrichedVenueName, item, city) &&
+        !isCreatorIdentity(
+          enrichedVenueName,
+          item.profileHandle,
+          item.profileDisplayName
+        ) &&
+        isVenueNameGrounded(enrichedVenueName, sourceText)
+          ? enrichedVenueName
+          : undefined;
+      const groundedExtractedVenueName =
+        extracted.venueVerified &&
+        isSpecificLocationName(extracted.venueName, item, city) &&
+        !isCreatorIdentity(
+          extracted.venueName,
+          item.profileHandle,
+          item.profileDisplayName
+        ) &&
+        isVenueNameGrounded(extracted.venueName, sourceText)
+          ? extracted.venueName
+          : undefined;
+      const groundedLocationName =
+        item.locationName &&
+        isSpecificLocationName(item.locationName, item, city) &&
+        !isCreatorIdentity(
+          item.locationName,
+          item.profileHandle,
+          item.profileDisplayName
+        ) &&
+        isVenueNameGrounded(item.locationName, sourceText)
+          ? item.locationName.trim()
+          : undefined;
+      const finalVenueName =
+        groundedEnrichedVenueName ??
+        groundedExtractedVenueName ??
+        groundedLocationName ??
+        `Unnamed spot in ${item.locationCity || city}`;
+      const finalVenueVerified = Boolean(
+        groundedEnrichedVenueName ||
+          groundedExtractedVenueName ||
+          groundedLocationName
+      );
       const extractedPriceMention = isPriceGrounded(
         extracted.priceMention,
         sourceText
@@ -428,10 +467,18 @@ export const discoverFromImage = action({
         : extractedPriceMention;
       const priceAedMin = parseAedMinimum(finalPriceMention);
       const finalCreatorInsight = enriched?.creatorInsight || extracted.creatorInsight;
-      const finalAddress =
-        enriched?.neighborhood
-          ? `${enriched.neighborhood}, ${item.locationCity || city}`
-          : item.locationAddress ?? item.locationCompleteAddress ?? undefined;
+      const groundedNeighborhood =
+        enriched?.neighborhood &&
+        isVenueNameGrounded(enriched.neighborhood, sourceText)
+          ? enriched.neighborhood.trim()
+          : undefined;
+      const finalAddress = groundedNeighborhood
+        ? `${groundedNeighborhood}, ${item.locationCity || city}`
+        : item.locationAddress ?? item.locationCompleteAddress ?? undefined;
+      const hasVenueLevelLocation =
+        finalVenueVerified ||
+        isSpecificLocationName(finalAddress, item, city) ||
+        isSpecificLocationName(item.locationName, item, city);
 
       const { platformUrl, embedUrl } = buildPlatformUrl(
         item.platform,
@@ -439,8 +486,12 @@ export const discoverFromImage = action({
         item.profileHandle
       );
 
-      const lat = item.locationCoordinates?.latitude;
-      const lon = item.locationCoordinates?.longitude;
+      const platformCoordinates =
+        item.locationCoordinatesSource === "platform"
+          ? item.locationCoordinates
+          : undefined;
+      const lat = platformCoordinates?.latitude;
+      const lon = platformCoordinates?.longitude;
       let distanceKm: number | undefined;
       let estimatedDriveMin: number | undefined;
 
@@ -493,7 +544,8 @@ export const discoverFromImage = action({
           distanceBonus +
           sentimentBonus +
           budgetPenalty +
-          noveltyScore * adventurousness * 0.25
+          noveltyScore * adventurousness * 0.25 -
+          (hasVenueLevelLocation ? 0 : 0.5)
         ).toFixed(3)
       );
 
@@ -512,8 +564,12 @@ export const discoverFromImage = action({
         publishedAt: item.publishedAt ?? undefined,
         venueName: finalVenueName,
         venueVerified: finalVenueVerified,
+        locationName: item.locationName ?? undefined,
         locationCity: item.locationCity ?? undefined,
+        locationCountry: item.locationCountry ?? undefined,
+        locationCountryCode: item.locationCountryCode ?? undefined,
         locationAddress: finalAddress,
+        hasVenueLevelLocation,
         latitude: lat,
         longitude: lon,
         distanceKm,
@@ -531,7 +587,11 @@ export const discoverFromImage = action({
       };
     });
 
-    scoredDiscoveries.sort((a, b) => b.tasteScore - a.tasteScore);
+    scoredDiscoveries.sort(
+      (a, b) =>
+        Number(b.hasVenueLevelLocation) - Number(a.hasVenueLevelLocation) ||
+        b.tasteScore - a.tasteScore
+    );
 
     const captureId = await ctx.runMutation(
       internal.discover.persistCaptureAndDiscoveries,

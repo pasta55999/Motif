@@ -28,8 +28,12 @@ export interface DiscoveryItem {
   viewsCount?: number;
   venueName: string;
   venueVerified: boolean;
+  locationName?: string;
   locationCity?: string;
+  locationCountry?: string;
+  locationCountryCode?: string;
   locationAddress?: string;
+  hasVenueLevelLocation?: boolean;
   latitude?: number;
   longitude?: number;
   distanceKm?: number;
@@ -67,21 +71,82 @@ type SteerMode = "default" | "closer_cheaper" | "more_adventurous";
 function orderItems(
   items: DiscoveryItem[],
   steer: SteerMode,
-  focusId?: Id<"discoveries">
+  focusId: Id<"discoveries"> | undefined,
+  skipped: Set<Id<"discoveries">>,
+  city: string
 ): DiscoveryItem[] {
-  const list = items.filter((i) => i.status !== "rejected");
+  const list = items.filter(
+    (item) =>
+      (item.status !== "rejected" && !skipped.has(item._id)) ||
+      item._id === focusId
+  );
+  const locationOrder = (a: DiscoveryItem, b: DiscoveryItem) =>
+    Number(hasVenueLevelText(b, city)) - Number(hasVenueLevelText(a, city));
   if (steer === "closer_cheaper") {
     const key = (i: DiscoveryItem) =>
       (i.distanceKm ?? 1e4) * 10 + (i.priceAedMin ?? 1e4) / 100;
-    list.sort((a, b) => key(a) - key(b) || b.tasteScore - a.tasteScore);
+    list.sort(
+      (a, b) =>
+        locationOrder(a, b) || key(a) - key(b) || b.tasteScore - a.tasteScore
+    );
   } else if (steer === "more_adventurous") {
-    list.sort((a, b) => b.noveltyScore - a.noveltyScore || b.tasteScore - a.tasteScore);
+    list.sort(
+      (a, b) =>
+        locationOrder(a, b) ||
+        b.noveltyScore - a.noveltyScore ||
+        b.tasteScore - a.tasteScore
+    );
+  } else {
+    list.sort(
+      (a, b) => locationOrder(a, b) || b.tasteScore - a.tasteScore
+    );
   }
   if (focusId) {
     const idx = list.findIndex((i) => i._id === focusId);
     if (idx > 0) list.unshift(...list.splice(idx, 1));
   }
   return list;
+}
+
+function normalizeLocationText(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function isSpecificLocationText(
+  value: string | undefined,
+  item: DiscoveryItem,
+  city: string
+): boolean {
+  if (!value?.trim()) return false;
+  const generic = new Set(
+    [
+      city,
+      item.locationCity,
+      item.locationCountry,
+      item.locationCountryCode,
+      ...(item.locationCountryCode?.toUpperCase() === "AE"
+        ? ["AE", "UAE", "United Arab Emirates", "Emirates"]
+        : []),
+    ]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .map(normalizeLocationText)
+  );
+  const normalized = normalizeLocationText(value);
+  if (generic.has(normalized)) return false;
+  const parts = value
+    .split(/[,|·]/)
+    .map(normalizeLocationText)
+    .filter(Boolean);
+  return !(parts.length > 1 && parts.every((part) => generic.has(part)));
+}
+
+function hasVenueLevelText(item: DiscoveryItem, city: string): boolean {
+  return (
+    item.hasVenueLevelLocation ??
+    (item.venueVerified ||
+      isSpecificLocationText(item.locationAddress, item, city) ||
+      isSpecificLocationText(item.locationName, item, city))
+  );
 }
 
 const PLATFORM_LABEL: Record<string, string> = {
@@ -102,6 +167,8 @@ interface DiscoveryScreenProps {
   onOpenSaved: () => void;
   previewDataUrl?: string;
   focusDiscoveryId?: Id<"discoveries">;
+  savedDiscoveryIds: Set<Id<"discoveries">>;
+  city: string;
 }
 
 export function DiscoveryScreen({
@@ -113,6 +180,8 @@ export function DiscoveryScreen({
   onOpenSaved,
   previewDataUrl,
   focusDiscoveryId,
+  savedDiscoveryIds,
+  city,
 }: DiscoveryScreenProps) {
   const [steer, setSteer] = useState<SteerMode>("default");
   const [focusId, setFocusId] = useState(focusDiscoveryId);
@@ -122,10 +191,19 @@ export function DiscoveryScreen({
   const [showGestureHint, setShowGestureHint] = useState(true);
   const [dragX, setDragX] = useState(0);
   const pointerStartX = useRef<number | null>(null);
+  const [skipped, setSkipped] = useState<Set<Id<"discoveries">>>(
+    () => new Set()
+  );
   const [savedUnidentified, setSavedUnidentified] = useState(false);
 
-  const visibleItems = orderItems(items, steer, focusId);
+  const visibleItems = orderItems(items, steer, focusId, skipped, city);
   const current = visibleItems[0];
+  const currentIsSaved = current
+    ? savedDiscoveryIds.has(current._id)
+    : false;
+  const currentHasVenueText = current
+    ? hasVenueLevelText(current, city)
+    : false;
   const platformLabel = current ? PLATFORM_LABEL[current.platform] ?? "original post" : "";
   const notices = noticesDismissed ? [] : capture.notices ?? [];
 
@@ -153,8 +231,9 @@ export function DiscoveryScreen({
     if (!current) return;
     setShowEmbed(false);
     setShowGestureHint(false);
-    setFocusId(undefined);
     if (!(await safeAction(current._id, action))) return;
+    setFocusId(undefined);
+    setSkipped((currentSkipped) => new Set(currentSkipped).add(current._id));
     const rest = visibleItems.slice(1);
     if (action === "closer_cheaper") {
       setSteer("closer_cheaper");
@@ -176,7 +255,7 @@ export function DiscoveryScreen({
 
   const handleSave = async () => {
     if (!current) return;
-    if (current.status === "saved") {
+    if (currentIsSaved) {
       flashToast("Already in Saved");
       return;
     }
@@ -184,11 +263,15 @@ export function DiscoveryScreen({
   };
 
   const handleGo = async () => {
-    if (!current) return;
+    if (!current || !currentHasVenueText) return;
     const url = buildDirectionsUrl({
       venueName: current.venueName,
+      venueVerified: current.venueVerified,
+      locationName: current.locationName,
       locationCity: current.locationCity,
+      locationCountry: current.locationCountry,
       locationAddress: current.locationAddress,
+      city,
       latitude: current.latitude,
       longitude: current.longitude,
     });
@@ -198,7 +281,13 @@ export function DiscoveryScreen({
 
   // Horizontal swipe gesture (left = closer/cheaper, right = more adventurous)
   const onPointerDown = (e: React.PointerEvent) => {
-    if (showEmbed) return;
+    if (
+      showEmbed ||
+      (e.target as HTMLElement).closest("button,a")
+    ) {
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
     pointerStartX.current = e.clientX;
   };
   const onPointerMove = (e: React.PointerEvent) => {
@@ -269,6 +358,8 @@ export function DiscoveryScreen({
             <img
               src={previewDataUrl}
               alt="Saved mood"
+              draggable={false}
+              onDragStart={(event) => event.preventDefault()}
               style={{
                 width: 120,
                 height: 150,
@@ -381,6 +472,8 @@ export function DiscoveryScreen({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      draggable={false}
+      onDragStart={(event) => event.preventDefault()}
       style={{
         position: "relative",
         flex: 1,
@@ -421,6 +514,8 @@ export function DiscoveryScreen({
             src={current.thumbnailUrl}
             alt={current.venueName}
             className="animate-ken-burns"
+            draggable={false}
+            onDragStart={(event) => event.preventDefault()}
             style={{
               width: "100%",
               height: "100%",
@@ -788,27 +883,48 @@ export function DiscoveryScreen({
             <X size={19} />
           </button>
 
-          <button
-            onClick={handleGo}
-            style={{
-              flex: 1,
-              height: 50,
-              borderRadius: 999,
-              background: "#C96A4B",
-              color: "#F7F3EC",
-              fontSize: 15,
-              fontWeight: 600,
-              letterSpacing: "0.02em",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              boxShadow: "0 10px 28px rgba(201,106,75,0.34)",
-            }}
-          >
-            <Navigation size={16} />
-            GO
-          </button>
+          {currentHasVenueText ? (
+            <button
+              onClick={handleGo}
+              style={{
+                flex: 1,
+                height: 50,
+                borderRadius: 999,
+                background: "#C96A4B",
+                color: "#F7F3EC",
+                fontSize: 15,
+                fontWeight: 600,
+                letterSpacing: "0.02em",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                boxShadow: "0 10px 28px rgba(201,106,75,0.34)",
+              }}
+            >
+              <Navigation size={16} />
+              GO
+            </button>
+          ) : (
+            <div
+              aria-disabled="true"
+              className="glass-pill"
+              style={{
+                flex: 1,
+                minHeight: 50,
+                borderRadius: 999,
+                color: "rgba(247,243,236,0.5)",
+                fontSize: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+                padding: "0 12px",
+              }}
+            >
+              Creator didn't share the location
+            </div>
+          )}
 
           <button
             onClick={handleSave}
@@ -824,13 +940,13 @@ export function DiscoveryScreen({
               justifyContent: "center",
               flexShrink: 0,
               borderColor:
-                current.status === "saved" ? "#C96A4B" : "rgba(247,243,236,0.14)",
-              color: current.status === "saved" ? "#C96A4B" : "#F7F3EC",
+                currentIsSaved ? "#C96A4B" : "rgba(247,243,236,0.14)",
+              color: currentIsSaved ? "#C96A4B" : "#F7F3EC",
             }}
           >
             <Bookmark
               size={18}
-              fill={current.status === "saved" ? "currentColor" : "none"}
+              fill={currentIsSaved ? "currentColor" : "none"}
             />
           </button>
         </div>

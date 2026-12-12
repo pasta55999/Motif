@@ -60,12 +60,14 @@ export function isPriceGrounded(
   const sourceNumbers = findNumbers(sourceText).filter(
     (number) => !isQuantitySuffixed(sourceText, number.end)
   );
-  if (
-    mentionedNumbers.length === 0 ||
-    mentionedNumbers.some(
-      (mentioned) => !sourceNumbers.some((source) => source.value === mentioned.value)
-    )
-  ) {
+  if (mentionedNumbers.length === 0) return false;
+
+  const occurrencesByMention = mentionedNumbers.map((mentioned) =>
+    sourceNumbers
+      .map((source, index) => ({ source, index }))
+      .filter(({ source }) => source.value === mentioned.value)
+  );
+  if (occurrencesByMention.some((occurrences) => occurrences.length === 0)) {
     return false;
   }
 
@@ -80,18 +82,37 @@ export function isPriceGrounded(
     });
   }
 
-  return sourceNumbers.some(
-    (number) =>
-      mentionedNumbers.some((mentioned) => mentioned.value === number.value) &&
-      currencies.some((currency) => {
-        const distance = Math.max(
-          0,
-          currency.start - number.end,
-          number.start - currency.end
-        );
+  const selected: Array<{ start: number; end: number }> = [];
+  const usedOccurrences = new Set<number>();
+  const hasGroundedWindow = (mentionIndex: number): boolean => {
+    if (mentionIndex === occurrencesByMention.length) {
+      const windowStart = Math.min(...selected.map((number) => number.start));
+      const windowEnd = Math.max(...selected.map((number) => number.end));
+      if (windowEnd - windowStart > 30) return false;
+      return currencies.some((currency) => {
+        const distance =
+          currency.end < windowStart
+            ? windowStart - currency.end
+            : currency.start > windowEnd
+              ? currency.start - windowEnd
+              : 0;
         return distance <= 25;
-      })
-  );
+      });
+    }
+
+    for (const { source, index } of occurrencesByMention[mentionIndex]) {
+      if (usedOccurrences.has(index)) continue;
+      selected.push(source);
+      usedOccurrences.add(index);
+      const hasWindow = hasGroundedWindow(mentionIndex + 1);
+      usedOccurrences.delete(index);
+      selected.pop();
+      if (hasWindow) return true;
+    }
+    return false;
+  };
+
+  return hasGroundedWindow(0);
 }
 
 export function isVenueNameGrounded(
@@ -103,6 +124,64 @@ export function isVenueNameGrounded(
     value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const normalizedName = normalize(venueName);
   return normalizedName.length > 0 && normalize(sourceText).includes(normalizedName);
+}
+
+type LocationMetadata = {
+  locationCity?: string | null;
+  locationCountry?: string | null;
+  locationCountryCode?: string | null;
+};
+
+function normalizeLocationLabel(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+export function isSpecificLocationName(
+  candidate: string | null | undefined,
+  location: LocationMetadata,
+  defaultCity?: string
+): boolean {
+  if (!candidate?.trim()) return false;
+
+  const genericLabels = new Set(
+    [
+      location.locationCity,
+      location.locationCountry,
+      location.locationCountryCode,
+      defaultCity,
+    ]
+      .filter((label): label is string => Boolean(label?.trim()))
+      .map(normalizeLocationLabel)
+  );
+  const countryCode = location.locationCountryCode?.toUpperCase();
+  if (countryCode === "AE") {
+    genericLabels.add("uae");
+    genericLabels.add("unitedarabemirates");
+    genericLabels.add("emirates");
+  }
+  const normalized = normalizeLocationLabel(candidate);
+  if (genericLabels.has(normalized)) return false;
+
+  const parts = candidate
+    .split(/[,|·]/)
+    .map(normalizeLocationLabel)
+    .filter(Boolean);
+  if (parts.length > 1 && parts.every((part) => genericLabels.has(part))) {
+    return false;
+  }
+  return true;
+}
+
+export function isCreatorIdentity(
+  candidate: string | null | undefined,
+  profileHandle: string,
+  profileDisplayName?: string | null
+): boolean {
+  if (!candidate?.trim()) return false;
+  const normalized = normalizeLocationLabel(candidate);
+  return [profileHandle, profileDisplayName]
+    .filter((identity): identity is string => Boolean(identity?.trim()))
+    .some((identity) => normalizeLocationLabel(identity) === normalized);
 }
 
 const GEMINI_ENDPOINT =
@@ -242,6 +321,8 @@ export function extractGroundedVenueFromOriane(
   item: {
     locationName?: string | null;
     locationCity?: string | null;
+    locationCountry?: string | null;
+    locationCountryCode?: string | null;
     caption?: string | null;
     title?: string | null;
     profileHandle: string;
@@ -252,7 +333,8 @@ export function extractGroundedVenueFromOriane(
     }> | null;
     hashtags?: string[] | null;
   },
-  moodTags: string[]
+  moodTags: string[],
+  defaultCity?: string
 ): ExtractedVenueMetadata {
   const transcript = (item.media ?? [])
     .map((m) => m.transcript || "")
@@ -266,23 +348,29 @@ export function extractGroundedVenueFromOriane(
     .trim();
   const caption = (item.caption || item.title || "").trim();
 
-  // Strictly grounded venue name: prefer platform-tagged locationName
+  const fallbackCity = defaultCity || item.locationCity || "your area";
   let venueName = "";
   let venueVerified = false;
-  if (item.locationName && item.locationName.trim().length > 1) {
-    venueName = item.locationName.trim();
+  const locationName = item.locationName?.trim();
+  if (
+    locationName &&
+    isSpecificLocationName(locationName, item, defaultCity) &&
+    !isCreatorIdentity(locationName, item.profileHandle, item.profileDisplayName)
+  ) {
+    venueName = locationName;
     venueVerified = true;
   } else {
-    // Look for explicit "📍 Place Name" pattern in caption
     const pinMatch = caption.match(/📍\s*([^\n#@|•]{2,48})/);
-    if (pinMatch?.[1]) {
-      venueName = pinMatch[1].trim();
+    const pinnedVenue = pinMatch?.[1]?.trim();
+    if (
+      pinnedVenue &&
+      isSpecificLocationName(pinnedVenue, item, defaultCity) &&
+      !isCreatorIdentity(pinnedVenue, item.profileHandle, item.profileDisplayName)
+    ) {
+      venueName = pinnedVenue;
       venueVerified = true;
-    } else if (item.locationCity) {
-      venueName = `${item.profileDisplayName || "@" + item.profileHandle} · ${item.locationCity}`;
-      venueVerified = false;
     } else {
-      venueName = item.profileDisplayName || `@${item.profileHandle}`;
+      venueName = `Unnamed spot in ${fallbackCity}`;
       venueVerified = false;
     }
   }

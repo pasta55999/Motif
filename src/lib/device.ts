@@ -53,15 +53,33 @@ export function haversineKm(
 
 export function buildDirectionsUrl(params: {
   venueName: string;
+  venueVerified: boolean;
+  locationName?: string;
   locationCity?: string;
+  locationCountry?: string;
   locationAddress?: string;
+  city?: string;
   latitude?: number;
   longitude?: number;
 }): string {
+  const verifiedQuery = params.venueVerified
+    ? [
+        params.venueName,
+        params.locationAddress || params.locationCity || params.city,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+  const unverifiedQuery =
+    params.locationAddress?.trim() || params.locationName?.trim() || "";
+  const textQuery = verifiedQuery || unverifiedQuery;
+  if (textQuery) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}`;
+  }
   if (params.latitude !== undefined && params.longitude !== undefined) {
     return `https://www.google.com/maps/search/?api=1&query=${params.latitude},${params.longitude}`;
   }
-  const q = [params.venueName, params.locationAddress, params.locationCity]
+  const q = [params.locationCity, params.city]
     .filter(Boolean)
     .join(", ");
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
