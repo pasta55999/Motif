@@ -906,6 +906,7 @@ button:disabled {
 }
 
 .home-voice-orb.is-error,
+.home-voice-orb.is-unsupported,
 .home-voice-orb:disabled {
   color: rgba(247, 243, 236, 0.52);
   background: #39332f;
@@ -952,6 +953,16 @@ button:disabled {
   border-radius: 999px;
   color: rgba(247, 243, 236, 0.68);
   background: rgba(247, 243, 236, 0.08);
+}
+
+.home-voice-panel-header .home-voice-clear {
+  width: auto;
+  height: 25px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 10px;
 }
 
 .home-voice-transcript,
