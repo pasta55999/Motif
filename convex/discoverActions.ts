@@ -16,6 +16,8 @@ import {
   analyzeImageAtmosphere,
   enrichOrianeResultsGrounded,
   extractGroundedVenueFromOriane,
+  isPriceGrounded,
+  isVenueNameGrounded,
   type VisualAtmosphere,
 } from "./vision";
 
@@ -120,24 +122,73 @@ export const discoverFromImage = action({
     orianeStatus: "ok" | "no_results" | "error";
     notices: string[];
   }> => {
+    const totalStartedAt = Date.now();
+    let visionMs = 0;
+    let assetMs = 0;
+    let searchMs = 0;
+    let enrichMs = 0;
     const profile = await ctx.runQuery(internal.discover.getProfileInternal, {
       deviceId: args.deviceId,
     });
     const city: string = args.cityOverride || profile?.city || "Dubai";
     const countryCode: string = args.countryCodeOverride || profile?.countryCode || "AE";
 
-    // 1. Analyze visual atmosphere with Gemini Vision
+    // Check the cache before launching independent vision and asset work.
+    const hash = crypto
+      .createHash("sha256")
+      .update(args.imageBase64)
+      .update(`:${city}:${countryCode}:${args.mode}`)
+      .digest("hex")
+      .slice(0, 24);
+    const cacheKey = `v2:${hash}`;
+    const cached = await ctx.runQuery(internal.discover.getCachedSearch, {
+      cacheKey,
+    });
+
     const notices: string[] = [];
+    const visionStartedAt = Date.now();
+    const visionPromise = analyzeImageAtmosphere(
+      args.imageBase64,
+      args.mediaType,
+      args.mode,
+      city
+    ).then(
+      (result) => {
+        visionMs = Date.now() - visionStartedAt;
+        return result;
+      },
+      (error: unknown) => {
+        visionMs = Date.now() - visionStartedAt;
+        throw error;
+      }
+    );
+    const assetStartedAt = Date.now();
+    const assetPromise = cached
+      ? Promise.resolve(undefined)
+      : createImageAsset(
+          args.imageBase64,
+          args.mediaType,
+          args.mode === "screenshot" ? "motif-screenshot.jpg" : "motif-shutter.jpg"
+        ).then(
+          (assetId) => {
+            assetMs = Date.now() - assetStartedAt;
+            return assetId;
+          },
+          (error: unknown) => {
+            assetMs = Date.now() - assetStartedAt;
+            throw error;
+          }
+        );
+    const [visionResult, assetResult] = await Promise.allSettled([
+      visionPromise,
+      assetPromise,
+    ]);
+
     let atmosphere: VisualAtmosphere;
     let visionStatus: "ok" | "fallback" = "ok";
-    try {
-      atmosphere = await analyzeImageAtmosphere(
-        args.imageBase64,
-        args.mediaType,
-        args.mode,
-        city
-      );
-    } catch {
+    if (visionResult.status === "fulfilled") {
+      atmosphere = visionResult.value;
+    } else {
       visionStatus = "fallback";
       atmosphere = {
         moodHeadline: "Your visual reference",
@@ -154,38 +205,22 @@ export const discoverFromImage = action({
       );
     }
 
-    // 2. Check Convex Oriane cache first (preserve Oriane credits!)
-    const hash = crypto
-      .createHash("sha256")
-      .update(args.imageBase64)
-      .update(`:${city}:${countryCode}:${args.mode}`)
-      .digest("hex")
-      .slice(0, 24);
-    const cacheKey = `v2:${hash}`;
-
     let orianeAssetId: string | undefined;
     let searchStrategy = "visual_similarity_local";
     let rawResults: OrianeContentResult[] = [];
     let orianeStatus: "ok" | "no_results" | "error" = "no_results";
 
+    const searchStartedAt = Date.now();
     try {
-      const cached = await ctx.runQuery(internal.discover.getCachedSearch, {
-        cacheKey,
-      });
-
+      if (assetResult.status === "rejected") throw assetResult.reason;
       if (cached) {
         orianeAssetId = cached.assetId;
         searchStrategy = `${cached.strategy} (cached)`;
         rawResults = JSON.parse(cached.resultsJson) as OrianeContentResult[];
       } else {
-        // 3. Upload visual reference to Oriane POST /rest/assets (2 credits)
-        orianeAssetId = await createImageAsset(
-          args.imageBase64,
-          args.mediaType,
-          args.mode === "screenshot" ? "motif-screenshot.jpg" : "motif-shutter.jpg"
-        );
+        orianeAssetId = assetResult.value;
 
-        // 4A. If screenshot explicitly revealed a venue name or creator handle, prioritize targeted local match first
+        // If screenshot analysis found an entity hint, try that targeted match first.
         if (args.mode === "screenshot" && (atmosphere.detectedVenueHint || atmosphere.detectedHandleHint)) {
           const filters: Record<string, unknown> = {
             format: { includes: ["video"] },
@@ -211,7 +246,7 @@ export const discoverFromImage = action({
           }
         }
 
-        // 4B. Primary Vibe-Shutter path: Visual similarity + target city/country
+        // Primary search: visual similarity within the selected country.
         if (rawResults.length === 0) {
           const localVisualRes = await searchContents({
             body: {
@@ -236,8 +271,7 @@ export const discoverFromImage = action({
           }
         }
 
-        // 4C. Fallback if strict country + visual similarity returned 0 (remember 0 rows = 0 credits!)
-        // Search visual similarity globally across public creator videos, or combine with city caption match
+        // Fallback to visual similarity combined with a city-caption match.
         if (rawResults.length === 0) {
           const cityCaptionVisual = await searchContents({
             body: {
@@ -264,7 +298,7 @@ export const discoverFromImage = action({
           }
         }
 
-        // 4D. Pure visual similarity across Oriane's 1B+ video index (still 100% real Oriane results!)
+        // Last fallback: visual similarity across all creator videos.
         if (rawResults.length === 0) {
           const broadVisual = await searchContents({
             body: {
@@ -286,7 +320,6 @@ export const discoverFromImage = action({
           searchStrategy = "visual_similarity_global";
         }
 
-        // Cache for 6 hours in Convex
         if (rawResults.length > 0) {
           await ctx.runMutation(internal.discover.saveCachedSearch, {
             cacheKey,
@@ -303,6 +336,8 @@ export const discoverFromImage = action({
       searchStrategy = "oriane_error";
       orianeStatus = "error";
       notices.push(`Oriane search failed: ${sanitizeOrianeError(error)}`);
+    } finally {
+      searchMs = Date.now() - searchStartedAt;
     }
 
     // 5. Grounded extraction (deterministic + Gemini grounded venue/transcript enrichment) + Taste Graph ranking
@@ -314,6 +349,7 @@ export const discoverFromImage = action({
     let enrichmentMap: Awaited<ReturnType<typeof enrichOrianeResultsGrounded>> =
       new Map();
     let enrichmentFailed = false;
+    const enrichStartedAt = Date.now();
     try {
       enrichmentMap = await enrichOrianeResultsGrounded(
         rawResults.map((item) => ({
@@ -334,6 +370,8 @@ export const discoverFromImage = action({
       );
     } catch {
       enrichmentFailed = true;
+    } finally {
+      enrichMs = Date.now() - enrichStartedAt;
     }
     if (enrichmentFailed || (rawResults.length > 0 && enrichmentMap.size === 0)) {
       notices.push(
@@ -344,15 +382,50 @@ export const discoverFromImage = action({
     const scoredDiscoveries = rawResults.map((item, idx) => {
       const extracted = extractGroundedVenueFromOriane(item, atmosphere.moodTags);
       const enriched = enrichmentMap.get(item.id);
-
-      const finalVenueName =
+      const transcript = (item.media ?? [])
+        .map((m) => m.transcript || "")
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      const onScreenText = (item.media ?? [])
+        .flatMap((m) => m.onScreenText ?? [])
+        .filter(Boolean)
+        .join(" ");
+      const sourceText = [
+        item.caption,
+        transcript,
+        onScreenText,
+        item.locationName,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const enrichedVenueName =
         enriched?.venueName && enriched.venueName.trim().length > 1
           ? enriched.venueName.trim()
-          : extracted.venueName;
-      const finalVenueVerified = Boolean(
-        enriched?.venueVerified || (extracted.venueVerified && finalVenueName.toLowerCase() !== city.toLowerCase())
-      );
-      const finalPriceMention = enriched?.priceMention || extracted.priceMention;
+          : undefined;
+
+      const finalVenueName = enrichedVenueName ?? extracted.venueName;
+      const finalVenueVerified = enrichedVenueName
+        ? Boolean(
+            enriched?.venueVerified &&
+              isVenueNameGrounded(enrichedVenueName, sourceText)
+          )
+        : Boolean(
+            extracted.venueVerified &&
+              finalVenueName.toLowerCase() !== city.toLowerCase()
+          );
+      const extractedPriceMention = isPriceGrounded(
+        extracted.priceMention,
+        sourceText
+      )
+        ? extracted.priceMention
+        : undefined;
+      const finalPriceMention = isPriceGrounded(
+        enriched?.priceMention,
+        sourceText
+      )
+        ? enriched?.priceMention ?? undefined
+        : extractedPriceMention;
       const priceAedMin = parseAedMinimum(finalPriceMention);
       const finalCreatorInsight = enriched?.creatorInsight || extracted.creatorInsight;
       const finalAddress =
@@ -424,12 +497,6 @@ export const discoverFromImage = action({
         ).toFixed(3)
       );
 
-      const transcript = (item.media ?? [])
-        .map((m) => m.transcript || "")
-        .filter(Boolean)
-        .join(" ")
-        .trim();
-
       return {
         orianeContentId: item.id,
         platform: item.platform,
@@ -486,6 +553,10 @@ export const discoverFromImage = action({
         searchStrategy,
         discoveries: scoredDiscoveries,
       }
+    );
+
+    console.log(
+      `motif timings: vision=${visionMs}ms asset=${assetMs}ms search=${searchMs}ms enrich=${enrichMs}ms total=${Date.now() - totalStartedAt}ms strategy=${searchStrategy}`
     );
 
     return {

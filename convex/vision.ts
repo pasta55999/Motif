@@ -13,6 +13,81 @@ export interface VisualAtmosphere {
   isScreenshot: boolean;
 }
 
+function findNumbers(text: string): Array<{ value: string; start: number; end: number }> {
+  const matches: Array<{ value: string; start: number; end: number }> = [];
+  const numberPattern = /\d[\d,]*(?:\.\d+)?/g;
+  let match: RegExpExecArray | null;
+  while ((match = numberPattern.exec(text)) !== null) {
+    const previousCharacter = text[match.index - 1];
+    const nextCharacter = text[match.index + match[0].length];
+    if (
+      (previousCharacter && /[\p{L}\p{N}_]/u.test(previousCharacter)) ||
+      (nextCharacter && /[\p{L}\p{N}_]/u.test(nextCharacter))
+    ) {
+      continue;
+    }
+    matches.push({
+      value: match[0].replace(/,/g, ""),
+      start: match.index,
+      end: match.index + match[0].length,
+    });
+  }
+  return matches;
+}
+
+export function isPriceGrounded(
+  priceMention?: string | null,
+  sourceText?: string | null
+): boolean {
+  if (!priceMention || !sourceText) return false;
+
+  const mentionedNumbers = findNumbers(priceMention);
+  const sourceNumbers = findNumbers(sourceText);
+  if (
+    mentionedNumbers.length === 0 ||
+    mentionedNumbers.some(
+      (mentioned) => !sourceNumbers.some((source) => source.value === mentioned.value)
+    )
+  ) {
+    return false;
+  }
+
+  const currencyPattern =
+    /\bAED\b|\bdirhams?\b|\bdhs?\b|\bUSD\b|\beuros?\b|[$€£]|د\s*\.?\s*إ|درهم/giu;
+  const currencies: Array<{ start: number; end: number }> = [];
+  let currencyMatch: RegExpExecArray | null;
+  while ((currencyMatch = currencyPattern.exec(sourceText)) !== null) {
+    currencies.push({
+      start: currencyMatch.index,
+      end: currencyMatch.index + currencyMatch[0].length,
+    });
+  }
+
+  return sourceNumbers.some(
+    (number) =>
+      mentionedNumbers.some((mentioned) => mentioned.value === number.value) &&
+      currencies.some((currency) => {
+        const distance = Math.max(
+          0,
+          currency.start - number.end,
+          number.start - currency.end
+        );
+        return distance <= 25;
+      })
+  );
+}
+
+export function isVenueNameGrounded(
+  venueName?: string | null,
+  sourceText?: string | null
+): boolean {
+  if (!venueName || !sourceText) return false;
+  const normalize = (value: string) =>
+    value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const normalizedName = normalize(venueName);
+  return normalizedName.length > 0 && normalize(sourceText).includes(normalizedName);
+}
+
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
