@@ -24,7 +24,11 @@ createRoot(document.getElementById("root")!).render(
 
 if ("serviceWorker" in navigator) {
   const registerServiceWorker = () => {
-    void navigator.serviceWorker.register("/sw.js").catch(() => {});
+    void navigator.serviceWorker
+      .register(import.meta.env.BASE_URL + "sw.js", {
+        scope: import.meta.env.BASE_URL,
+      })
+      .catch(() => {});
   };
   if (document.readyState === "complete") {
     registerServiceWorker();

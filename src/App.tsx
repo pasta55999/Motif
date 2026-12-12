@@ -260,7 +260,7 @@ export function App() {
     shareReadStarted.current = true;
     setErrorMsg(null);
     navigateTo("capture");
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", import.meta.env.BASE_URL);
     void takeSharedRecord()
       .then((record) => {
         setSharedRecord(record);

@@ -2,7 +2,11 @@ const SHELL_CACHE = "motif-shell-v1";
 const STATIC_CACHE = "motif-static-v1";
 const SHARE_CACHE = "motif-share";
 const ACTIVE_CACHES = new Set([SHELL_CACHE, STATIC_CACHE, SHARE_CACHE]);
-const ROOT_URL = new URL("/", self.location.origin).href;
+const ROOT_URL = self.registration.scope;
+const ROOT_PATH = new URL(ROOT_URL).pathname;
+const SHARE_TARGET_URL = new URL("share-target", ROOT_URL);
+const SHARE_TARGET_PATH = SHARE_TARGET_URL.pathname;
+const SHARE_REDIRECT_URL = new URL("?share=1", ROOT_URL).href;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -28,20 +32,29 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function getScopeRelativePath(pathname) {
+  if (!pathname.startsWith(ROOT_PATH)) return null;
+  return `/${pathname.slice(ROOT_PATH.length)}`;
+}
+
 function isNeverCachePath(pathname) {
+  const relativePath = getScopeRelativePath(pathname) || pathname;
   return /^\/(?:api|src|@vite|@react-refresh|@id|@fs|node_modules)(?:\/|$)/.test(
-    pathname
+    relativePath
   );
 }
 
 function isStaticAsset(url) {
-  if (
-    url.origin === self.location.origin &&
-    (url.pathname.startsWith("/assets/") ||
-      url.pathname.startsWith("/icons/") ||
-      url.pathname === "/manifest.webmanifest")
-  ) {
-    return true;
+  if (url.origin === self.location.origin) {
+    const relativePath = getScopeRelativePath(url.pathname);
+    if (
+      relativePath &&
+      (relativePath.startsWith("/assets/") ||
+        relativePath.startsWith("/icons/") ||
+        relativePath === "/manifest.webmanifest")
+    ) {
+      return true;
+    }
   }
   return (
     url.hostname === "fonts.googleapis.com" ||
@@ -118,7 +131,7 @@ async function handleShareTarget(request) {
     })
   );
 
-  return Response.redirect(new URL("/?share=1", self.location.origin), 303);
+  return Response.redirect(SHARE_REDIRECT_URL, 303);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -128,7 +141,7 @@ self.addEventListener("fetch", (event) => {
   if (
     request.method === "POST" &&
     url.origin === self.location.origin &&
-    url.pathname === "/share-target"
+    url.pathname === SHARE_TARGET_PATH
   ) {
     event.respondWith(handleShareTarget(request));
     return;

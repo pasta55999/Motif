@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:pages": "MOTIF_BASE=/Motif/ npm run build && cp dist/index.html dist/404.html && touch dist/.nojekyll",
     "typecheck": "tsc -b && tsc --noEmit -p convex/tsconfig.json",
     "preview": "vite preview"
   },
