@@ -48,7 +48,8 @@ function hasSpecificLocation(item: {
   longitude?: number;
 }): boolean {
   return (
-    (item.locationCoordinatesSource === "platform" &&
+    ((item.locationCoordinatesSource === "platform" ||
+      item.locationCoordinatesSource === "geocoded") &&
       item.latitude !== undefined &&
       item.longitude !== undefined) ||
     [
@@ -137,7 +138,11 @@ export const getProfileInternal = internalQuery({
 export const persistCaptureAndDiscoveries = internalMutation({
   args: {
     deviceId: v.string(),
-    mode: v.union(v.literal("shutter"), v.literal("screenshot")),
+    mode: v.union(
+      v.literal("shutter"),
+      v.literal("screenshot"),
+      v.literal("recommendation")
+    ),
     visionStatus: v.union(v.literal("ok"), v.literal("fallback")),
     orianeStatus: v.union(
       v.literal("ok"),
@@ -154,6 +159,9 @@ export const persistCaptureAndDiscoveries = internalMutation({
     detectedVenueHint: v.optional(v.string()),
     detectedHandleHint: v.optional(v.string()),
     orianeAssetId: v.optional(v.string()),
+    recommendationQueryText: v.optional(v.string()),
+    recommendationReasons: v.optional(v.array(v.string())),
+    coldStart: v.optional(v.boolean()),
     searchStrategy: v.string(),
     discoveries: v.array(
       v.object({
@@ -212,6 +220,9 @@ export const persistCaptureAndDiscoveries = internalMutation({
       detectedVenueHint: args.detectedVenueHint,
       detectedHandleHint: args.detectedHandleHint,
       orianeAssetId: args.orianeAssetId,
+      recommendationQueryText: args.recommendationQueryText,
+      recommendationReasons: args.recommendationReasons,
+      coldStart: args.coldStart,
       searchStrategy: args.searchStrategy,
       resultCount: args.discoveries.length,
       createdAt: now,
@@ -228,46 +239,48 @@ export const persistCaptureAndDiscoveries = internalMutation({
     }
 
     // Increment capture count & lightly reinforce captured lighting/mood in Taste Graph
-    const profile = await ctx.db
-      .query("profiles")
-      .withIndex("by_device", (q) => q.eq("deviceId", args.deviceId))
-      .first();
+    if (args.mode !== "recommendation") {
+      const profile = await ctx.db
+        .query("profiles")
+        .withIndex("by_device", (q) => q.eq("deviceId", args.deviceId))
+        .first();
 
-    if (profile) {
-      const moodWeights = { ...profile.moodWeights };
-      const lightingWeights = { ...profile.lightingWeights };
-      for (const tag of args.moodTags) {
-        moodWeights[tag] = Math.min(10, (moodWeights[tag] ?? 0) + 0.3);
+      if (profile) {
+        const moodWeights = { ...profile.moodWeights };
+        const lightingWeights = { ...profile.lightingWeights };
+        for (const tag of args.moodTags) {
+          moodWeights[tag] = Math.min(10, (moodWeights[tag] ?? 0) + 0.3);
+        }
+        lightingWeights[args.lighting] = Math.min(
+          10,
+          (lightingWeights[args.lighting] ?? 0) + 0.4
+        );
+        await ctx.db.patch(profile._id, {
+          totalCaptures: profile.totalCaptures + 1,
+          moodWeights,
+          lightingWeights,
+          updatedAt: now,
+        });
+      } else {
+        const moodWeights: Record<string, number> = {};
+        for (const tag of args.moodTags) moodWeights[tag] = 0.3;
+        await ctx.db.insert("profiles", {
+          deviceId: args.deviceId,
+          city: "Dubai",
+          countryCode: "AE",
+          maxBudgetAed: 200,
+          maxDistanceKm: 15,
+          adventurousness: 0.45,
+          companionContext: "solo",
+          moodWeights,
+          lightingWeights: { [args.lighting]: 0.4 },
+          totalCaptures: 1,
+          totalAccepted: 0,
+          totalRejected: 0,
+          totalSaved: 0,
+          updatedAt: now,
+        });
       }
-      lightingWeights[args.lighting] = Math.min(
-        10,
-        (lightingWeights[args.lighting] ?? 0) + 0.4
-      );
-      await ctx.db.patch(profile._id, {
-        totalCaptures: profile.totalCaptures + 1,
-        moodWeights,
-        lightingWeights,
-        updatedAt: now,
-      });
-    } else {
-      const moodWeights: Record<string, number> = {};
-      for (const tag of args.moodTags) moodWeights[tag] = 0.3;
-      await ctx.db.insert("profiles", {
-        deviceId: args.deviceId,
-        city: "Dubai",
-        countryCode: "AE",
-        maxBudgetAed: 200,
-        maxDistanceKm: 15,
-        adventurousness: 0.45,
-        companionContext: "solo",
-        moodWeights,
-        lightingWeights: { [args.lighting]: 0.4 },
-        totalCaptures: 1,
-        totalAccepted: 0,
-        totalRejected: 0,
-        totalSaved: 0,
-        updatedAt: now,
-      });
     }
 
     return captureId;

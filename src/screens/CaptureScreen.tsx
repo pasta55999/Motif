@@ -1,11 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Bookmark,
+  ArrowLeft,
   Camera,
   Image as ImageIcon,
   MapPin,
   RefreshCw,
-  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import {
@@ -20,15 +19,13 @@ interface CaptureScreenProps {
   city: string;
   gpsState: GpsState;
   onRequestGps: () => void;
+  onBackHome: () => void;
   onError: (msg: string) => void;
-  savedCount: number;
-  latestSavedThumb?: string;
   installHint: "prompt" | "ios" | null;
   onInstall: () => void;
   onDismissInstallHint: () => void;
   onCapture: (img: PreparedImage, mode: "shutter" | "screenshot") => void;
-  onOpenSaved: () => void;
-  onOpenTaste: () => void;
+  shutterRef: React.MutableRefObject<(() => void) | null>;
 }
 
 const IMAGE_READ_ERROR =
@@ -40,15 +37,13 @@ export function CaptureScreen({
   city,
   gpsState,
   onRequestGps,
+  onBackHome,
   onError,
-  savedCount,
-  latestSavedThumb,
   installHint,
   onInstall,
   onDismissInstallHint,
   onCapture,
-  onOpenSaved,
-  onOpenTaste,
+  shutterRef,
 }: CaptureScreenProps) {
   const isCoarsePointer =
     typeof window !== "undefined" &&
@@ -148,7 +143,7 @@ export function CaptureScreen({
     return () => window.removeEventListener("paste", onPaste);
   }, [onCapture, onError]);
 
-  const handleShutter = () => {
+  const handleShutter = useCallback(() => {
     tap();
     if (cameraState !== "ready" || !videoRef.current) {
       galleryInputRef.current?.click();
@@ -162,7 +157,14 @@ export function CaptureScreen({
     } catch {
       onError(IMAGE_READ_ERROR);
     }
-  };
+  }, [cameraState, onCapture, onError]);
+
+  useEffect(() => {
+    shutterRef.current = handleShutter;
+    return () => {
+      if (shutterRef.current === handleShutter) shutterRef.current = null;
+    };
+  }, [handleShutter, shutterRef]);
 
   const handleFileSelected = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -443,6 +445,21 @@ export function CaptureScreen({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            onClick={onBackHome}
+            className="glass-pill"
+            aria-label="Back to Home"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <ArrowLeft size={16} />
+          </button>
           <span
             className="font-serif"
             style={{ fontSize: 28, letterSpacing: "0.01em", color: "#F7F3EC" }}
@@ -499,21 +516,6 @@ export function CaptureScreen({
               <RefreshCw size={16} />
             </button>
           )}
-          <button
-            onClick={onOpenTaste}
-            className="glass-pill"
-            aria-label="Taste profile"
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 999,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <SlidersHorizontal size={16} />
-          </button>
         </div>
       </header>
 
@@ -522,13 +524,13 @@ export function CaptureScreen({
         style={{
           position: "relative",
           zIndex: 10,
-          padding: "24px 24px calc(var(--safe-bottom) + 26px)",
+          padding: "18px 24px calc(var(--safe-bottom) + 16px)",
           background:
             "linear-gradient(to top, rgba(14,13,12,0.88) 0%, rgba(14,13,12,0.4) 65%, rgba(14,13,12,0) 100%)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: 18,
+          gap: 14,
         }}
       >
         {/* Subtle editorial cue */}
@@ -547,7 +549,7 @@ export function CaptureScreen({
         </div>
         <p
           style={{
-            margin: "-12px 8px 0",
+          margin: "-8px 8px 0",
             maxWidth: 280,
             fontSize: 10.5,
             lineHeight: 1.4,
@@ -598,119 +600,44 @@ export function CaptureScreen({
           </div>
         )}
 
-        {/* Main 3-control dock: Gallery/Screenshot | Shutter | Saved */}
         <div
           style={{
             width: "100%",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            padding: "0 10px",
+            justifyContent: "center",
+            gap: 10,
           }}
         >
-          {/* Left: Screenshot / Gallery upload */}
+          <button
+            onClick={() => galleryInputRef.current?.click()}
+            className="glass-pill"
+            style={{
+              padding: "10px 14px",
+              borderRadius: 999,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              fontSize: 12,
+            }}
+          >
+            <ImageIcon size={15} strokeWidth={1.7} />
+            Upload photo
+          </button>
           <button
             onClick={() => screenshotInputRef.current?.click()}
             className="glass-pill"
-            aria-label="Import screenshot or photo"
             style={{
-              width: 52,
-              height: 52,
-              borderRadius: 16,
-              display: "flex",
-              flexDirection: "column",
+              padding: "10px 14px",
+              borderRadius: 999,
+              display: "inline-flex",
               alignItems: "center",
-              justifyContent: "center",
-              gap: 2,
+              gap: 7,
+              fontSize: 12,
             }}
           >
-            <ImageIcon size={20} strokeWidth={1.7} />
-          </button>
-
-          {/* Center: Tactile Shutter */}
-          <button
-            onClick={handleShutter}
-            aria-label="Capture mood"
-            style={{
-              width: 78,
-              height: 78,
-              borderRadius: "999px",
-              border: "2.5px solid rgba(247,243,236,0.92)",
-              padding: 5,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              transition: "transform 0.15s ease",
-            }}
-          >
-            <span
-              style={{
-                width: "100%",
-                height: "100%",
-                borderRadius: "999px",
-                background:
-                  cameraState === "ready"
-                    ? "#F7F3EC"
-                    : "linear-gradient(135deg, #F7F3EC 0%, #E6D8C8 100%)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                boxShadow: "0 4px 20px rgba(201,106,75,0.28)",
-              }}
-            >
-              {cameraState !== "ready" && (
-                <Camera size={24} color="#141210" strokeWidth={1.8} />
-              )}
-            </span>
-          </button>
-
-          {/* Right: Saved Inspirations stack */}
-          <button
-            onClick={onOpenSaved}
-            className="glass-pill"
-            aria-label="Saved inspirations"
-            style={{
-              position: "relative",
-              width: 52,
-              height: 52,
-              borderRadius: 16,
-              overflow: "hidden",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            {latestSavedThumb ? (
-              <img
-                src={latestSavedThumb}
-                alt="Saved"
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : (
-              <Bookmark size={20} strokeWidth={1.7} />
-            )}
-            {savedCount > 0 && (
-              <span
-                style={{
-                  position: "absolute",
-                  top: 4,
-                  right: 4,
-                  minWidth: 18,
-                  height: 18,
-                  padding: "0 5px",
-                  borderRadius: 999,
-                  background: "#C96A4B",
-                  color: "#F7F3EC",
-                  fontSize: 10,
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                {savedCount}
-              </span>
-            )}
+            <Sparkles size={15} />
+            Import screenshot
           </button>
         </div>
 

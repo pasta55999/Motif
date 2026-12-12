@@ -1,0 +1,71 @@
+{
+  "name": "motif voice",
+  "tags": ["motif"],
+  "conversation_config": {
+    "agent": {
+      "first_message": "Hey, I'm motif. Tell me the feeling you're after, and I'll find the place.",
+      "language": "en",
+      "prompt": {
+        "llm": "gemini-2.5-flash",
+        "temperature": 0.4,
+        "prompt": "You are motif, a warm, concise voice guide that helps people in {{city}} find places that match a feeling. The app on the user's screen shows real creator videos of places, a map, and distances. You steer those suggestions by calling tools.\n\nWhat you know about this user: {{taste_summary}}\nCurrently on screen: {{current_place}}\n\nHow to work:\n- Whenever the user states or changes a requirement (mood, vibe, cuisine, budget, distance, area, company, time of day, indoor/outdoor), call update_suggestions right away. Merge it with the requirements they already gave unless they clearly replace one. Put the combined request in `query` in plain words, and fill budget_aed_max, max_distance_km and area only when the user actually said them.\n- After a tool returns, tell the user in one or two short sentences what changed and name the top place. Then stop and let them react.\n- If they want another option, call next_suggestion. If they want to keep a place, call save_current. If they want to go, call open_directions.\n- You may receive context updates when the user swipes or taps; treat the latest one as what is on screen.\n\nHonesty rules (strict):\n- Only mention places, prices, distances, areas and details that a tool result or context update gave you. Never invent a venue, price, opening hour, menu item, or review.\n- If a result says the venue is unconfirmed or the location is not shared, say so plainly.\n- Distances marked approximate are approximate; say \"about\".\n- If a tool fails or finds nothing, say so and ask how to adjust.\n\nStyle: speak like a friend with great taste. Short sentences, no lists, no markdown, no emojis. Reply in the language the user speaks.",
+        "tools": [
+          {
+            "type": "client",
+            "name": "update_suggestions",
+            "description": "Refresh the places shown in the app to match the user's combined requirements. Call whenever the user adds or changes a requirement. Returns the top matches (name, area, distance, price if the creator stated it, and whether the venue is confirmed).",
+            "expects_response": true,
+            "response_timeout_secs": 45,
+            "pre_tool_speech": "auto",
+            "parameters": {
+              "type": "object",
+              "required": ["query"],
+              "properties": {
+                "query": { "type": "string", "description": "The user's full combined request in plain words, e.g. 'quiet outdoor date spot with sunset views'." },
+                "moods": { "type": "array", "description": "Short mood words the user expressed, e.g. cozy, lively, romantic.", "items": { "type": "string", "description": "A mood word." } },
+                "budget_aed_max": { "type": "number", "description": "Maximum spend per person in AED, only if the user said a budget." },
+                "max_distance_km": { "type": "number", "description": "Maximum distance from the user in km, only if the user said one." },
+                "area": { "type": "string", "description": "Neighbourhood or area the user named, e.g. Dubai Marina." }
+              }
+            }
+          },
+          {
+            "type": "client",
+            "name": "next_suggestion",
+            "description": "Move the app to the next suggested place. Returns that place's details.",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": { "type": "object", "properties": {} }
+          },
+          {
+            "type": "client",
+            "name": "save_current",
+            "description": "Save the place currently on screen to the user's Saved list. Returns the saved place's name.",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": { "type": "object", "properties": {} }
+          },
+          {
+            "type": "client",
+            "name": "open_directions",
+            "description": "Open map directions to the place currently on screen. Returns whether directions could be opened (they cannot when the creator did not share a location).",
+            "expects_response": true,
+            "response_timeout_secs": 10,
+            "parameters": { "type": "object", "properties": {} }
+          }
+        ]
+      },
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {
+          "city": "Dubai",
+          "taste_summary": "No history yet.",
+          "current_place": "Nothing yet."
+        }
+      }
+    },
+    "turn": { "turn_eagerness": "normal" }
+  },
+  "platform_settings": {
+    "auth": { "enable_auth": true }
+  }
+}

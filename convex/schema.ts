@@ -21,7 +21,11 @@ export default defineSchema({
 
   captures: defineTable({
     deviceId: v.string(),
-    mode: v.union(v.literal("shutter"), v.literal("screenshot")),
+    mode: v.union(
+      v.literal("shutter"),
+      v.literal("screenshot"),
+      v.literal("recommendation")
+    ),
     previewDataUrl: v.optional(v.string()),
     visionStatus: v.optional(v.union(v.literal("ok"), v.literal("fallback"))),
     orianeStatus: v.optional(
@@ -37,6 +41,9 @@ export default defineSchema({
     detectedVenueHint: v.optional(v.string()),
     detectedHandleHint: v.optional(v.string()),
     orianeAssetId: v.optional(v.string()),
+    recommendationQueryText: v.optional(v.string()),
+    recommendationReasons: v.optional(v.array(v.string())),
+    coldStart: v.optional(v.boolean()),
     searchStrategy: v.string(),
     resultCount: v.number(),
     createdAt: v.number(),
@@ -116,6 +123,7 @@ export default defineSchema({
     locationCountryCode: v.optional(v.string()),
     locationAddress: v.optional(v.string()),
     hasVenueLevelLocation: v.optional(v.boolean()),
+    locationCoordinatesSource: v.optional(v.string()),
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
     priceMention: v.optional(v.string()),
@@ -123,7 +131,9 @@ export default defineSchema({
     moodTags: v.array(v.string()),
     palette: v.array(v.string()),
     createdAt: v.number(),
-  }).index("by_device", ["deviceId", "createdAt"]),
+  })
+    .index("by_device", ["deviceId", "createdAt"])
+    .index("by_discovery", ["discoveryId"]),
 
   orianeCache: defineTable({
     cacheKey: v.string(),
@@ -133,4 +143,69 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
   }).index("by_key", ["cacheKey"]),
+
+  geocodes: defineTable({
+    key: v.string(),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    displayName: v.optional(v.string()),
+    fetchedAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  blends: defineTable({
+    code: v.string(),
+    title: v.string(),
+    city: v.string(),
+    creatorDeviceId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_creator", ["creatorDeviceId", "createdAt"]),
+
+  blendMembers: defineTable({
+    blendId: v.id("blends"),
+    name: v.string(),
+    deviceId: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_blend", ["blendId", "createdAt"]),
+
+  blendItems: defineTable({
+    blendId: v.id("blends"),
+    memberId: v.id("blendMembers"),
+    url: v.string(),
+    platform: v.string(),
+    platformId: v.string(),
+    status: v.union(v.literal("pending"), v.literal("ready"), v.literal("failed")),
+    failReason: v.optional(v.string()),
+    caption: v.optional(v.string()),
+    transcript: v.optional(v.string()),
+    onScreenText: v.optional(v.string()),
+    locationName: v.optional(v.string()),
+    locationAddress: v.optional(v.string()),
+    locationCity: v.optional(v.string()),
+    latitude: v.optional(v.number()),
+    longitude: v.optional(v.number()),
+    coordinatesSource: v.optional(v.string()),
+    thumbnailUrl: v.optional(v.string()),
+    handle: v.optional(v.string()),
+    platformUrl: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_blend", ["blendId", "createdAt"])
+    .index("by_member", ["memberId", "createdAt"]),
+
+  blendAnalyses: defineTable({
+    blendId: v.id("blends"),
+    createdAt: v.number(),
+    itemIds: v.array(v.id("blendItems")),
+    result: v.any(),
+  }).index("by_blend", ["blendId", "createdAt"]),
+
+  orianeContentCache: defineTable({
+    key: v.string(),
+    platform: v.string(),
+    platformId: v.string(),
+    content: v.any(),
+    acquiredAt: v.number(),
+  }).index("by_key", ["key"]),
 });

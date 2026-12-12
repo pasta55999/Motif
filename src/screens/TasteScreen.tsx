@@ -94,7 +94,7 @@ export function TasteScreen({
       >
         <button
           onClick={onBack}
-          aria-label="Back to camera"
+          aria-label="Back to Home"
           style={{
             width: 38,
             height: 38,

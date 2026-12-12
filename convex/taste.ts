@@ -206,6 +206,7 @@ export const recordDiscoveryAction = mutation({
         locationCountryCode: discovery.locationCountryCode,
         locationAddress: discovery.locationAddress,
         hasVenueLevelLocation: discovery.hasVenueLevelLocation,
+        locationCoordinatesSource: discovery.locationCoordinatesSource,
         latitude: discovery.latitude,
         longitude: discovery.longitude,
         priceMention: discovery.priceMention,

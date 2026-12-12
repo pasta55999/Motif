@@ -22,6 +22,12 @@ const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
 };
 
+function savedDisplayTitle(item: SavedInspirationItem): string {
+  return item.kind === "venue" && !item.venueVerified
+    ? "Venue not confirmed"
+    : item.title;
+}
+
 export interface SavedInspirationItem {
   _id: Id<"savedInspirations">;
   kind: "venue" | "inspiration";
@@ -40,6 +46,7 @@ export interface SavedInspirationItem {
   locationCountryCode?: string;
   locationAddress?: string;
   hasVenueLevelLocation?: boolean;
+  locationCoordinatesSource?: string;
   latitude?: number;
   longitude?: number;
   priceMention?: string;
@@ -79,7 +86,13 @@ export function SavedScreen({
   // Genuine contextual rediscovery: only surface nearby saved places when GPS + real coordinates exist
   const nearbySaved = userCoords
     ? items
-        .filter((i) => i.latitude !== undefined && i.longitude !== undefined)
+        .filter(
+          (i) =>
+            (i.locationCoordinatesSource === "platform" ||
+              i.locationCoordinatesSource === "geocoded") &&
+            i.latitude !== undefined &&
+            i.longitude !== undefined
+        )
         .map((i) => ({
           item: i,
           distanceKm: Number(
@@ -115,7 +128,7 @@ export function SavedScreen({
       >
         <button
           onClick={onBack}
-          aria-label="Back to camera"
+          aria-label="Back to Home"
           style={{
             width: 38,
             height: 38,
@@ -254,10 +267,11 @@ export function SavedScreen({
                   marginBottom: 4,
                 }}
               >
-                Nearby right now · {nearbySaved.distanceKm} km
+                Nearby right now · {nearbySaved.item.locationCoordinatesSource === "geocoded" ? "≈ " : ""}
+                {nearbySaved.distanceKm} km
               </div>
               <div className="font-serif" style={{ fontSize: 22, lineHeight: 1.1 }}>
-                {nearbySaved.item.title}
+                {savedDisplayTitle(nearbySaved.item)}
               </div>
             </div>
             <button
@@ -352,7 +366,7 @@ export function SavedScreen({
                   {item.thumbnailUrl ? (
                     <img
                       src={item.thumbnailUrl}
-                      alt={item.title}
+                      alt={savedDisplayTitle(item)}
                       style={{
                         width: 84,
                         height: 106,
@@ -428,7 +442,7 @@ export function SavedScreen({
                           textOverflow: "ellipsis",
                         }}
                       >
-                        {item.title}
+                        {savedDisplayTitle(item)}
                       </h3>
 
                       {(item.locationCity || item.subtitle) && (

@@ -1,26 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "./convex_api";
 import {
+  buildDirectionsUrl,
   getGpsStatusMessage,
   getOrCreateDeviceId,
+  haversineKm,
   type GpsState,
 } from "./lib/device";
 import { friendlyError } from "./lib/errors";
+import { tap } from "./lib/haptics";
 import { compressImageFromBlob, type PreparedImage } from "./lib/image";
 import { CaptureScreen } from "./screens/CaptureScreen";
 import { ProcessingScreen } from "./screens/ProcessingScreen";
-import { DiscoveryScreen } from "./screens/DiscoveryScreen";
+import {
+  DiscoveryScreen,
+  hasVenueLevelText,
+  type DiscoveryItem,
+} from "./screens/DiscoveryScreen";
 import { SavedScreen } from "./screens/SavedScreen";
 import { TasteScreen } from "./screens/TasteScreen";
-import type { Id } from "../convex/_generated/dataModel";
+import { BottomDock, type MainView } from "./screens/BottomDock";
+import { BlendScreen } from "./screens/BlendScreen";
+import {
+  HomeVoiceAssistant,
+  type UpdateSuggestionsArgs,
+} from "./screens/HomeVoiceAssistant";
+import {
+  HomeScreen,
+  type HomeRecommendationState,
+  type RecommendationSteer,
+} from "./screens/HomeScreen";
+import type { Doc, Id } from "../convex/_generated/dataModel";
 
-type View = "capture" | "processing" | "discovery" | "saved" | "taste";
+type View = MainView | "processing" | "discovery";
+type DiscoveryReturnView = "home" | "capture" | "saved";
 const DISCOVERY_SESSION_KEY = "motif_discovery_session_v1";
+const HOME_RECOMMENDATION_KEY = "motif_home_recommendation_v1";
 
 interface PersistedDiscoveryState {
   activeCaptureId: Id<"captures">;
   focusDiscoveryId: Id<"discoveries"> | null;
+  returnView: DiscoveryReturnView;
 }
 
 function readPersistedDiscovery(): PersistedDiscoveryState | null {
@@ -31,6 +52,7 @@ function readPersistedDiscovery(): PersistedDiscoveryState | null {
       view?: unknown;
       activeCaptureId?: unknown;
       focusDiscoveryId?: unknown;
+      returnView?: unknown;
     };
     if (parsed.view !== "discovery" || typeof parsed.activeCaptureId !== "string") {
       return null;
@@ -41,6 +63,39 @@ function readPersistedDiscovery(): PersistedDiscoveryState | null {
         typeof parsed.focusDiscoveryId === "string"
           ? (parsed.focusDiscoveryId as Id<"discoveries">)
           : null,
+      returnView:
+        parsed.returnView === "home" ||
+        parsed.returnView === "saved" ||
+        parsed.returnView === "capture"
+          ? parsed.returnView
+          : "capture",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function readHomeRecommendation(deviceId: string): HomeRecommendationState | null {
+  try {
+    const stored = localStorage.getItem(HOME_RECOMMENDATION_KEY);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored) as Partial<HomeRecommendationState>;
+    if (
+      typeof parsed.captureId !== "string" ||
+      parsed.deviceId !== deviceId ||
+      !Array.isArray(parsed.reasons) ||
+      typeof parsed.queryText !== "string" ||
+      typeof parsed.strategy !== "string" ||
+      typeof parsed.coldStart !== "boolean" ||
+      typeof parsed.city !== "string" ||
+      typeof parsed.createdAt !== "number" ||
+      typeof parsed.profileUpdatedAt !== "number"
+    ) {
+      return null;
+    }
+    return {
+      ...(parsed as HomeRecommendationState),
+      captureId: parsed.captureId as Id<"captures">,
     };
   } catch {
     return null;
@@ -54,6 +109,11 @@ interface IntegrationStatus {
   orianeConnected: boolean;
   orianeError?: string;
 }
+
+type HomeData = {
+  capture: Doc<"captures"> | null;
+  items: Doc<"discoveries">[];
+};
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -120,12 +180,63 @@ function isIosDevice(): boolean {
   );
 }
 
+function voiceSuggestionLine(
+  item: DiscoveryItem,
+  index: number,
+  userCoords: { lat: number; lon: number } | null
+): string {
+  const venue = item.venueVerified ? item.venueName : "Venue not confirmed";
+  const area = item.hasVenueLevelLocation
+    ? item.locationAddress || item.locationCity || item.locationName
+    : "location not shared";
+  const distance =
+    userCoords &&
+    item.latitude !== undefined &&
+    item.longitude !== undefined &&
+    (item.locationCoordinatesSource === "platform" ||
+      item.locationCoordinatesSource === "geocoded")
+      ? `${item.locationCoordinatesSource === "geocoded" ? "≈ " : ""}${haversineKm(
+          userCoords.lat,
+          userCoords.lon,
+          item.latitude,
+          item.longitude
+        ).toFixed(1)} km`
+      : undefined;
+  const price = item.priceMention
+    ? `${item.priceMention} (creator-stated)`
+    : undefined;
+  const details = [
+    area,
+    distance,
+    price,
+    item.venueVerified ? "confirmed venue" : "venue unconfirmed",
+  ].filter(Boolean);
+  return `${index}. ${venue}${details.length ? ` — ${details.join(", ")}` : ""}`;
+}
+
 export function App() {
+  const convexClient = useConvex();
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const processingRef = useRef(false);
   const [initialDiscovery] = useState(readPersistedDiscovery);
+  const [activeBlendCode, setActiveBlendCode] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("blend")?.toUpperCase() ?? null
+  );
   const [view, setView] = useState<View>(() =>
-    initialDiscovery ? "discovery" : "capture"
+    initialDiscovery
+      ? "discovery"
+      : new URLSearchParams(window.location.search).has("blend")
+        ? "blend"
+        : "home"
+  );
+  const discoveryReturnView = useRef<DiscoveryReturnView>(
+    initialDiscovery?.returnView ?? "capture"
+  );
+  const captureShutterRef = useRef<(() => void) | null>(null);
+  const recommendationRequestGeneration = useRef(0);
+  const homeAutoRefreshKey = useRef<string | null>(null);
+  const nextSuggestionRef = useRef<(() => Doc<"discoveries"> | null) | null>(
+    null
   );
   const [activeCaptureId, setActiveCaptureId] = useState<Id<"captures"> | null>(
     initialDiscovery?.activeCaptureId ?? null
@@ -147,6 +258,19 @@ export function App() {
   const [integrationStatus, setIntegrationStatus] =
     useState<IntegrationStatus | null>(null);
   const [profileReady, setProfileReady] = useState(false);
+  const [homeRecommendation, setHomeRecommendation] = useState<
+    HomeRecommendationState | null
+  >(() => readHomeRecommendation(deviceId));
+  const [pendingHomeRecommendation, setPendingHomeRecommendation] =
+    useState<HomeRecommendationState | null>(null);
+  const [homeVisibleData, setHomeVisibleData] = useState<HomeData | null>(null);
+  const [homeLoading, setHomeLoading] = useState(false);
+  const [homeError, setHomeError] = useState<string | null>(null);
+  const [activeHomeChip, setActiveHomeChip] = useState<string | null>(null);
+  const [activeHomeSteer, setActiveHomeSteer] =
+    useState<RecommendationSteer | null>(null);
+  const [voiceFocusedDiscoveryId, setVoiceFocusedDiscoveryId] =
+    useState<Id<"discoveries"> | null>(null);
   const [installPromptEvent, setInstallPromptEvent] =
     useState<InstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -162,7 +286,8 @@ export function App() {
   }, []);
 
   const profile = useQuery(api.taste.getProfile, { deviceId });
-  const savedItems = useQuery(api.saved.listSaved, { deviceId }) ?? [];
+  const savedItemsResult = useQuery(api.saved.listSaved, { deviceId });
+  const savedItems = savedItemsResult ?? [];
   const savedDiscoveryIds = useMemo(
     () =>
       new Set<Id<"discoveries">>(
@@ -185,6 +310,16 @@ export function App() {
     api.discover.getDiscoveriesForCapture,
     activeCaptureId ? { captureId: activeCaptureId } : "skip"
   );
+  const homeRecommendationData = useQuery(
+    api.discover.getDiscoveriesForCapture,
+    homeRecommendation ? { captureId: homeRecommendation.captureId } : "skip"
+  );
+  const pendingHomeData = useQuery(
+    api.discover.getDiscoveriesForCapture,
+    pendingHomeRecommendation
+      ? { captureId: pendingHomeRecommendation.captureId }
+      : "skip"
+  );
 
   const ensureProfile = useMutation(api.taste.ensureProfile);
   const updatePreferences = useMutation(api.taste.updatePreferences);
@@ -194,6 +329,8 @@ export function App() {
   const removeSaved = useMutation(api.saved.removeSaved);
 
   const discoverFromImage = useAction(api.discoverActions.discoverFromImage);
+  const forYou = useAction(api.recommend.forYou);
+  const getVoiceSignedUrl = useAction(api.voice.getSignedUrl);
   const checkIntegrations = useAction(api.discoverActions.checkIntegrations);
 
   useEffect(() => {
@@ -205,6 +342,7 @@ export function App() {
             view: "discovery",
             activeCaptureId,
             focusDiscoveryId,
+            returnView: discoveryReturnView.current,
           })
         );
       } else {
@@ -222,7 +360,7 @@ export function App() {
     ) {
       setActiveCaptureId(null);
       setFocusDiscoveryId(null);
-      navigateTo("capture");
+      navigateTo("home");
     }
   }, [activeCaptureId, discoveryData, navigateTo, view]);
 
@@ -345,10 +483,230 @@ export function App() {
     }
   }, []);
 
+  const requestRecommendations = useCallback(
+    async (steer?: RecommendationSteer) => {
+      if (!profileReady || !profile) return null;
+      const requestId = ++recommendationRequestGeneration.current;
+      setHomeLoading(true);
+      setHomeError(null);
+      try {
+        const result = await forYou({
+          deviceId,
+          city: profile.city,
+          steer,
+          userLat: userCoords?.lat,
+          userLng: userCoords?.lon,
+        });
+        if (requestId !== recommendationRequestGeneration.current) return;
+        const next: HomeRecommendationState = {
+          ...result,
+          deviceId,
+          city: profile.city,
+          createdAt: Date.now(),
+          profileUpdatedAt: profile.updatedAt,
+        };
+        setPendingHomeRecommendation(next);
+        const data = await convexClient.query(
+          api.discover.getDiscoveriesForCapture,
+          { captureId: result.captureId }
+        );
+        if (requestId !== recommendationRequestGeneration.current) return null;
+        return {
+          recommendation: next,
+          items: data.items.filter((item) => item.status !== "rejected"),
+        };
+      } catch (err) {
+        if (requestId === recommendationRequestGeneration.current) {
+          setHomeError(friendlyError(err));
+        }
+        return null;
+      } finally {
+        if (requestId === recommendationRequestGeneration.current) {
+          setHomeLoading(false);
+        }
+      }
+    },
+    [convexClient, deviceId, forYou, profile, profileReady, userCoords]
+  );
+
+  const handleHomeSteer = useCallback(
+    (steer?: RecommendationSteer, activeChip?: string | null) => {
+      setActiveHomeChip(activeChip ?? null);
+      setActiveHomeSteer(steer ?? null);
+      void requestRecommendations(steer);
+    },
+    [requestRecommendations]
+  );
+
+  const voiceFocusedItem =
+    homeVisibleData?.items.find(
+      (item) =>
+        item._id === voiceFocusedDiscoveryId && item.status !== "rejected"
+    ) ??
+    homeVisibleData?.items.find((item) => item.status !== "rejected") ??
+    null;
+  const handleVoiceUpdateSuggestions = useCallback(
+    async (params: UpdateSuggestionsArgs) => {
+      const steer: RecommendationSteer = {
+        query: params.area ? `${params.query} in ${params.area}` : params.query,
+        ...(params.moods ? { moods: params.moods } : {}),
+        ...(params.budget_aed_max !== undefined
+          ? { budgetAedMax: params.budget_aed_max }
+          : {}),
+        ...(params.max_distance_km !== undefined
+          ? { maxDistanceKm: params.max_distance_km }
+          : {}),
+      };
+      setActiveHomeChip(null);
+      setActiveHomeSteer(steer);
+      const result = await requestRecommendations(steer);
+      if (!result) return "Search failed, ask the user to try again.";
+      if (result.items.length === 0) return "No matches found for that.";
+      return result.items
+        .slice(0, 3)
+        .map((item, index) => voiceSuggestionLine(item, index + 1, userCoords))
+        .join("\n");
+    },
+    [requestRecommendations, userCoords]
+  );
+  const handleVoiceNextSuggestion = useCallback(async () => {
+    const item = nextSuggestionRef.current?.();
+    if (!item) return "No recommendations are available to advance to.";
+    return voiceSuggestionLine(item, 1, userCoords);
+  }, [userCoords]);
+  const handleVoiceSaveCurrent = useCallback(async () => {
+    const item = voiceFocusedItem;
+    if (!item) return "There isn't a place focused to save.";
+    const name = item.venueVerified ? item.venueName : "Venue not confirmed";
+    const alreadySaved =
+      savedDiscoveryIds.has(item._id) ||
+      (item.platformUrl ? savedPlatformUrls.has(item.platformUrl) : false);
+    if (alreadySaved) return `Already saved ${name}`;
+    try {
+      await recordDiscoveryAction({
+        deviceId,
+        discoveryId: item._id,
+        action: "saved",
+      });
+      return `Saved ${name}`;
+    } catch {
+      return "Couldn't save that place. Ask the user to try again.";
+    }
+  }, [
+    deviceId,
+    recordDiscoveryAction,
+    savedDiscoveryIds,
+    savedPlatformUrls,
+    voiceFocusedItem,
+  ]);
+  const handleVoiceOpenDirections = useCallback(async () => {
+    const item = voiceFocusedItem;
+    if (!item || !hasVenueLevelText(item, profile?.city ?? "Dubai")) {
+      return "The creator didn't share the location, so directions aren't available.";
+    }
+    const url = buildDirectionsUrl({
+      venueName: item.venueName,
+      venueVerified: item.venueVerified,
+      locationName: item.locationName,
+      locationCity: item.locationCity,
+      locationCountry: item.locationCountry,
+      locationAddress: item.locationAddress,
+      city: profile?.city ?? "Dubai",
+      latitude: item.latitude,
+      longitude: item.longitude,
+    });
+    tap();
+    window.open(url, "_blank", "noopener,noreferrer");
+    try {
+      await recordDiscoveryAction({
+        deviceId,
+        discoveryId: item._id,
+        action: "went",
+      });
+    } catch {}
+    const name = item.venueVerified
+      ? item.venueName
+      : item.locationName || item.locationAddress || "this place";
+    return `Opened directions to ${name}`;
+  }, [deviceId, profile?.city, recordDiscoveryAction, voiceFocusedItem]);
+
+  useEffect(() => {
+    if (
+      view !== "home" ||
+      !profileReady ||
+      !profile ||
+      savedItemsResult === undefined
+    ) {
+      return;
+    }
+    const hasMissingCapture =
+      Boolean(homeRecommendation) &&
+      homeRecommendationData !== undefined &&
+      !homeRecommendationData?.capture;
+    const isExpired =
+      !homeRecommendation ||
+      Date.now() - homeRecommendation.createdAt > 30 * 60 * 1000;
+    const profileChanged =
+      !homeRecommendation ||
+      homeRecommendation.profileUpdatedAt !== profile.updatedAt ||
+      homeRecommendation.city !== profile.city;
+    if (!hasMissingCapture && !isExpired && !profileChanged) return;
+
+    const refreshKey = [
+      profile.city,
+      profile.updatedAt,
+      homeRecommendation?.captureId ?? "none",
+    ].join(":");
+    if (homeAutoRefreshKey.current === refreshKey) return;
+    homeAutoRefreshKey.current = refreshKey;
+    void requestRecommendations(activeHomeSteer ?? undefined);
+  }, [
+    homeRecommendation,
+    homeRecommendationData,
+    activeHomeSteer,
+    profile,
+    profileReady,
+    requestRecommendations,
+    savedItemsResult,
+    view,
+  ]);
+
+  useEffect(() => {
+    if (homeRecommendationData?.capture) {
+      setHomeVisibleData(homeRecommendationData);
+    } else if (
+      homeRecommendation &&
+      homeRecommendationData !== undefined &&
+      !homeRecommendationData?.capture &&
+      !pendingHomeRecommendation
+    ) {
+      setHomeVisibleData(null);
+    }
+  }, [homeRecommendation, homeRecommendationData, pendingHomeRecommendation]);
+
+  useEffect(() => {
+    if (!pendingHomeRecommendation || pendingHomeData === undefined) return;
+    if (!pendingHomeData?.capture) {
+      setHomeError("The new recommendation set could not be loaded.");
+      setPendingHomeRecommendation(null);
+      return;
+    }
+    setHomeVisibleData(pendingHomeData);
+    setHomeRecommendation(pendingHomeRecommendation);
+    try {
+      localStorage.setItem(
+        HOME_RECOMMENDATION_KEY,
+        JSON.stringify(pendingHomeRecommendation)
+      );
+    } catch {}
+    setPendingHomeRecommendation(null);
+  }, [pendingHomeData, pendingHomeRecommendation]);
+
   const handleCapture = useCallback(
     async (img: PreparedImage, mode: "shutter" | "screenshot") => {
       if (view === "processing" || processingRef.current) return;
       processingRef.current = true;
+      discoveryReturnView.current = "capture";
       setErrorMsg(null);
       setPendingPreview({ previewDataUrl: img.previewDataUrl, mode });
       setFocusDiscoveryId(null);
@@ -429,6 +787,48 @@ export function App() {
   ]);
 
   const activeCity = profile?.city ?? "Dubai";
+  const voiceTasteSummary = useMemo(() => {
+    const moods = Object.entries(profile?.moodWeights ?? {})
+      .filter(([, weight]) => weight > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 3)
+      .map(([mood]) => mood.replace(/[._-]+/g, " "));
+    const lighting = Object.entries(profile?.lightingWeights ?? {})
+      .filter(([, weight]) => weight > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0]
+      ?.replace(/[._-]+/g, " ");
+    const savedNames = savedItems
+      .filter((item) => item.kind === "venue" && item.venueVerified)
+      .slice(0, 2)
+      .map((item) => item.title);
+    const parts: string[] = [];
+    const preferences = [
+      ...moods,
+      ...(lighting ? [`${lighting} light`] : []),
+    ];
+    if (preferences.length > 0) {
+      parts.push(`You tend to like ${preferences.join(", ")}.`);
+    }
+    if (profile?.maxBudgetAed !== undefined) {
+      parts.push(`Your usual budget is up to AED ${profile.maxBudgetAed}.`);
+    }
+    if (savedNames.length > 0) {
+      parts.push(`You've saved ${savedNames.join(" and ")}.`);
+    }
+    return parts.join(" ") || `You're exploring creator-shared places in ${activeCity}.`;
+  }, [activeCity, profile, savedItems]);
+  const voiceCurrentPlace = voiceFocusedItem
+    ? voiceSuggestionLine(voiceFocusedItem, 1, userCoords).replace(/^1\. /, "")
+    : "No recommendation is currently focused.";
+  const requestVoiceSignedUrl = useCallback(
+    () => getVoiceSignedUrl({}),
+    [getVoiceSignedUrl]
+  );
+  const onHomeFocusChange = useCallback(
+    (discoveryId: Id<"discoveries"> | null) =>
+      setVoiceFocusedDiscoveryId(discoveryId),
+    []
+  );
   const integrationWarnings =
     integrationStatus?.backendReachable === false
       ? ["motif's backend is unreachable."]
@@ -458,221 +858,336 @@ export function App() {
     justifyContent: "space-between",
     gap: 10,
   };
+  const openHomeDiscovery = (discoveryId: Id<"discoveries">) => {
+    if (!homeRecommendation) return;
+    discoveryReturnView.current = "home";
+    setActiveCaptureId(homeRecommendation.captureId);
+    setFocusDiscoveryId(discoveryId);
+    setPendingPreview(null);
+    navigateTo("discovery");
+  };
+  const openSavedItemFromHome = (item: Doc<"savedInspirations">) => {
+    if (!item.captureId) {
+      navigateTo("saved");
+      return;
+    }
+    discoveryReturnView.current = "home";
+    setActiveCaptureId(item.captureId);
+    setFocusDiscoveryId(item.discoveryId ?? null);
+    setPendingPreview(null);
+    navigateTo("discovery");
+  };
+  const handleDockShutter = () => {
+    if (view === "capture") {
+      captureShutterRef.current?.();
+    } else {
+      navigateTo("capture");
+    }
+  };
+  const openBlend = () => {
+    setActiveBlendCode(null);
+    navigateTo("blend");
+  };
+  const closeBlend = () => {
+    setActiveBlendCode(null);
+    window.history.replaceState(null, "", import.meta.env.BASE_URL);
+    navigateTo("home");
+  };
+  const onBlendCreated = (code: string) => {
+    setActiveBlendCode(code);
+    window.history.replaceState(
+      null,
+      "",
+      `${import.meta.env.BASE_URL}?blend=${encodeURIComponent(code)}`
+    );
+  };
+  const dockView: MainView | null =
+    view === "home" ||
+    view === "capture" ||
+    view === "saved" ||
+    view === "taste"
+      ? view
+      : null;
 
   return (
     <div className="motif-shell">
-      <main className="motif-frame">
-        {(errorMsg ||
-          (view === "capture" &&
-            ((!integrationBannerDismissed && integrationWarnings.length > 0) ||
-              gpsWarning))) && (
-          <div
-            style={{
-              position: "absolute",
-              top: 76,
-              left: 16,
-              right: 16,
-              zIndex: 50,
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-            }}
-          >
-            {errorMsg && (
-              <div style={bannerStyle}>
-                <span>{errorMsg}</span>
-                <button
-                  onClick={() => setErrorMsg(null)}
-                  aria-label="Dismiss error"
-                  style={{ fontWeight: 700, padding: "0 4px" }}
-                >
-                  ×
-                </button>
-              </div>
-            )}
-            {view === "capture" &&
-              !integrationBannerDismissed &&
-              integrationWarnings.length > 0 && (
+      <div className="motif-frame">
+        <main className="motif-main">
+          {(errorMsg ||
+            (view === "capture" &&
+              ((!integrationBannerDismissed &&
+                integrationWarnings.length > 0) ||
+                gpsWarning))) && (
+            <div
+              style={{
+                position: "absolute",
+                top: 76,
+                left: 16,
+                right: 16,
+                zIndex: 50,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              {errorMsg && (
                 <div style={bannerStyle}>
-                  <div>
-                    {integrationWarnings.map((warning) => (
-                      <div key={warning}>{warning}</div>
-                    ))}
-                  </div>
+                  <span>{errorMsg}</span>
                   <button
-                    onClick={() => setIntegrationBannerDismissed(true)}
-                    aria-label="Dismiss integration notice"
+                    onClick={() => setErrorMsg(null)}
+                    aria-label="Dismiss error"
                     style={{ fontWeight: 700, padding: "0 4px" }}
                   >
                     ×
                   </button>
                 </div>
               )}
-            {view === "capture" && gpsWarning && (
-              <div style={bannerStyle}>{gpsWarning}</div>
-            )}
-          </div>
-        )}
+              {view === "capture" &&
+                !integrationBannerDismissed &&
+                integrationWarnings.length > 0 && (
+                  <div style={bannerStyle}>
+                    <div>
+                      {integrationWarnings.map((warning) => (
+                        <div key={warning}>{warning}</div>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => setIntegrationBannerDismissed(true)}
+                      aria-label="Dismiss integration notice"
+                      style={{ fontWeight: 700, padding: "0 4px" }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+              {view === "capture" && gpsWarning && (
+                <div style={bannerStyle}>{gpsWarning}</div>
+              )}
+            </div>
+          )}
 
-        {view === "capture" && (
-          <CaptureScreen
-            city={activeCity}
-            gpsState={gpsState}
-            installHint={
-              isStandalone
-                ? null
-                : installPromptEvent
-                  ? "prompt"
-                  : showIosInstallHint
-                    ? "ios"
-                    : null
-            }
-            onRequestGps={requestGps}
-            onInstall={handleInstall}
-            onDismissInstallHint={dismissInstallHint}
-            onError={(msg) => setErrorMsg(msg)}
-            savedCount={savedItems.length}
-            latestSavedThumb={savedItems[0]?.thumbnailUrl}
-            onCapture={handleCapture}
-            onOpenSaved={() => navigateTo("saved")}
-            onOpenTaste={() => navigateTo("taste")}
-          />
-        )}
+          {view === "home" && (
+            <HomeScreen
+              city={activeCity}
+              maxDistanceKm={profile?.maxDistanceKm ?? 15}
+              gpsState={gpsState}
+              userCoords={userCoords}
+              savedItems={savedItems}
+              recommendation={homeRecommendation}
+              capture={homeVisibleData?.capture}
+              discoveries={homeVisibleData?.items ?? []}
+              loading={
+                !profileReady ||
+                homeLoading ||
+                Boolean(pendingHomeRecommendation)
+              }
+              dataLoading={
+                !profileReady ||
+                (homeRecommendation
+                  ? homeVisibleData === null ||
+                    Boolean(pendingHomeRecommendation)
+                  : homeLoading || Boolean(pendingHomeRecommendation))
+              }
+              error={homeError}
+              activeChip={activeHomeChip}
+              onRequestGps={requestGps}
+              onOpenTaste={() => navigateTo("taste")}
+              onOpenDiscovery={openHomeDiscovery}
+              onOpenSavedItem={openSavedItemFromHome}
+              onOpenBlend={openBlend}
+              onSteer={handleHomeSteer}
+              onFocusChange={onHomeFocusChange}
+              advanceSuggestionRef={nextSuggestionRef}
+            />
+          )}
 
-        {view === "processing" && pendingPreview && (
-          <ProcessingScreen
-            previewDataUrl={pendingPreview.previewDataUrl}
-            mode={pendingPreview.mode}
-            city={activeCity}
-          />
-        )}
+          {view === "capture" && (
+            <CaptureScreen
+              city={activeCity}
+              gpsState={gpsState}
+              installHint={
+                isStandalone
+                  ? null
+                  : installPromptEvent
+                    ? "prompt"
+                    : showIosInstallHint
+                      ? "ios"
+                      : null
+              }
+              onRequestGps={requestGps}
+              onBackHome={() => navigateTo("home")}
+              onInstall={handleInstall}
+              onDismissInstallHint={dismissInstallHint}
+              onError={(msg) => setErrorMsg(msg)}
+              onCapture={handleCapture}
+              shutterRef={captureShutterRef}
+            />
+          )}
 
-        {view === "discovery" && !discoveryData?.capture && (
-          pendingPreview ? (
+          {view === "processing" && pendingPreview && (
             <ProcessingScreen
               previewDataUrl={pendingPreview.previewDataUrl}
               mode={pendingPreview.mode}
               city={activeCity}
             />
-          ) : (
-            <div
-              role="status"
-              style={{
-                flex: 1,
-                width: "100%",
-                height: "100%",
-                background: "#0E0D0C",
-                color: "rgba(247,243,236,0.56)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: 13,
+          )}
+
+          {view === "discovery" && !discoveryData?.capture && (
+            pendingPreview ? (
+              <ProcessingScreen
+                previewDataUrl={pendingPreview.previewDataUrl}
+                mode={pendingPreview.mode}
+                city={activeCity}
+              />
+            ) : (
+              <div
+                role="status"
+                style={{
+                  flex: 1,
+                  width: "100%",
+                  height: "100%",
+                  background: "#0E0D0C",
+                  color: "rgba(247,243,236,0.56)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 13,
+                }}
+              >
+                Loading saved places…
+              </div>
+            )
+          )}
+
+          {view === "discovery" && discoveryData?.capture && (
+            <DiscoveryScreen
+              capture={discoveryData.capture}
+              items={discoveryData.items}
+              savedDiscoveryIds={savedDiscoveryIds}
+              savedPlatformUrls={savedPlatformUrls}
+              city={activeCity}
+              onBackToCamera={() => navigateTo(discoveryReturnView.current)}
+              onAction={async (discoveryId, action) => {
+                try {
+                  await recordDiscoveryAction({ deviceId, discoveryId, action });
+                } catch (err) {
+                  const message = friendlyError(err);
+                  setErrorMsg(message);
+                  throw new Error(message);
+                }
               }}
-            >
-              Loading saved places…
-            </div>
-          )
-        )}
+              onSaveUnidentified={async () => {
+                try {
+                  await saveUnidentified({
+                    deviceId,
+                    captureId: discoveryData.capture!._id,
+                    title: discoveryData.capture!.moodHeadline,
+                    subtitle: discoveryData.capture!.moodDescription,
+                    thumbnailUrl: discoveryData.capture!.previewDataUrl,
+                    previewDataUrl: pendingPreview?.previewDataUrl,
+                    moodTags: discoveryData.capture!.moodTags,
+                    palette: discoveryData.capture!.palette,
+                  });
+                } catch (err) {
+                  const message = friendlyError(err);
+                  setErrorMsg(message);
+                  throw new Error(message);
+                }
+              }}
+              onOpenSaved={() => navigateTo("saved")}
+              previewDataUrl={pendingPreview?.previewDataUrl}
+              focusDiscoveryId={focusDiscoveryId ?? undefined}
+            />
+          )}
 
-        {view === "discovery" && discoveryData?.capture && (
-          <DiscoveryScreen
-            capture={discoveryData.capture}
-            items={discoveryData.items}
-            savedDiscoveryIds={savedDiscoveryIds}
-            savedPlatformUrls={savedPlatformUrls}
-            city={activeCity}
-            onBackToCamera={() => navigateTo("capture")}
-            onAction={async (discoveryId, action) => {
-              try {
-                await recordDiscoveryAction({ deviceId, discoveryId, action });
-              } catch (err) {
-                const message = friendlyError(err);
-                setErrorMsg(message);
-                throw new Error(message);
+          {view === "saved" && (
+            <SavedScreen
+              items={savedItems}
+              userCoords={userCoords}
+              city={activeCity}
+              gpsState={gpsState}
+              onBack={() => navigateTo("home")}
+              onRequestGps={requestGps}
+              onOpen={(item) => {
+                if (!item.captureId) return;
+                discoveryReturnView.current = "saved";
+                setActiveCaptureId(item.captureId);
+                setFocusDiscoveryId(item.discoveryId ?? null);
+                setPendingPreview(null);
+                navigateTo("discovery");
+              }}
+              onError={(msg) => setErrorMsg(msg)}
+              onRemove={async (id) => {
+                try {
+                  await removeSaved({ id });
+                } catch (err) {
+                  setErrorMsg(friendlyError(err));
+                }
+              }}
+              onImportScreenshot={(img) => handleCapture(img, "screenshot")}
+            />
+          )}
+
+          {view === "taste" && profile && (
+            <TasteScreen
+              profile={profile}
+              integrationStatus={integrationStatus}
+              isStandalone={isStandalone}
+              shareTargetAvailable={import.meta.env.VITE_DISABLE_SW !== "1"}
+              platform={
+                isIosDevice()
+                  ? "ios"
+                  : /Android/i.test(navigator.userAgent)
+                    ? "android"
+                    : "other"
               }
-            }}
-            onSaveUnidentified={async () => {
-              try {
-                await saveUnidentified({
-                  deviceId,
-                  captureId: discoveryData.capture!._id,
-                  title: discoveryData.capture!.moodHeadline,
-                  subtitle: discoveryData.capture!.moodDescription,
-                  thumbnailUrl: discoveryData.capture!.previewDataUrl,
-                  previewDataUrl: pendingPreview?.previewDataUrl,
-                  moodTags: discoveryData.capture!.moodTags,
-                  palette: discoveryData.capture!.palette,
-                });
-              } catch (err) {
-                const message = friendlyError(err);
-                setErrorMsg(message);
-                throw new Error(message);
-              }
-            }}
-            onOpenSaved={() => navigateTo("saved")}
-            previewDataUrl={pendingPreview?.previewDataUrl}
-            focusDiscoveryId={focusDiscoveryId ?? undefined}
+              onBack={() => navigateTo("home")}
+              onUpdate={async (patch) => {
+                try {
+                  await updatePreferences({ deviceId, ...patch });
+                } catch (err) {
+                  setErrorMsg(friendlyError(err));
+                }
+              }}
+              onReset={async () => {
+                try {
+                  await resetTasteGraph({ deviceId });
+                } catch (err) {
+                  setErrorMsg(friendlyError(err));
+                }
+              }}
+            />
+          )}
+
+          {view === "blend" && (
+            <BlendScreen
+              code={activeBlendCode}
+              deviceId={deviceId}
+              city={activeCity}
+              onClose={closeBlend}
+              onCreated={onBlendCreated}
+            />
+          )}
+        </main>
+        {dockView && (
+          <BottomDock
+            active={dockView}
+            onNavigate={navigateTo}
+            onShutter={handleDockShutter}
           />
         )}
-
-        {view === "saved" && (
-          <SavedScreen
-            items={savedItems}
-            userCoords={userCoords}
-            city={activeCity}
-            gpsState={gpsState}
-            onBack={() => navigateTo("capture")}
-            onRequestGps={requestGps}
-            onOpen={(item) => {
-              if (!item.captureId) return;
-              setActiveCaptureId(item.captureId);
-              setFocusDiscoveryId(item.discoveryId ?? null);
-              setPendingPreview(null);
-              navigateTo("discovery");
-            }}
-            onError={(msg) => setErrorMsg(msg)}
-            onRemove={async (id) => {
-              try {
-                await removeSaved({ id });
-              } catch (err) {
-                setErrorMsg(friendlyError(err));
-              }
-            }}
-            onImportScreenshot={(img) => handleCapture(img, "screenshot")}
-          />
-        )}
-
-        {view === "taste" && profile && (
-          <TasteScreen
-            profile={profile}
-            integrationStatus={integrationStatus}
-            isStandalone={isStandalone}
-            shareTargetAvailable={import.meta.env.VITE_DISABLE_SW !== "1"}
-            platform={
-              isIosDevice()
-                ? "ios"
-                : /Android/i.test(navigator.userAgent)
-                  ? "android"
-                  : "other"
-            }
-            onBack={() => navigateTo("capture")}
-            onUpdate={async (patch) => {
-              try {
-                await updatePreferences({ deviceId, ...patch });
-              } catch (err) {
-                setErrorMsg(friendlyError(err));
-              }
-            }}
-            onReset={async () => {
-              try {
-                await resetTasteGraph({ deviceId });
-              } catch (err) {
-                setErrorMsg(friendlyError(err));
-              }
-            }}
-          />
-        )}
-      </main>
+        <HomeVoiceAssistant
+          visible={view === "home"}
+          city={activeCity}
+          tasteSummary={voiceTasteSummary}
+          currentPlace={voiceCurrentPlace}
+          getSignedUrl={requestVoiceSignedUrl}
+          onUpdateSuggestions={handleVoiceUpdateSuggestions}
+          onNextSuggestion={handleVoiceNextSuggestion}
+          onSaveCurrent={handleVoiceSaveCurrent}
+          onOpenDirections={handleVoiceOpenDirections}
+        />
+      </div>
     </div>
   );
 }

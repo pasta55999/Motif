@@ -53,7 +53,7 @@ export interface DiscoveryItem {
 
 export interface CaptureSummary {
   _id: Id<"captures">;
-  mode: "shutter" | "screenshot";
+  mode: "shutter" | "screenshot" | "recommendation";
   previewDataUrl?: string;
   moodHeadline: string;
   moodDescription: string;
@@ -171,7 +171,8 @@ function isSpecificVenueName(
 
 function hasSpecificLocation(item: DiscoveryItem): boolean {
   return (
-    (item.locationCoordinatesSource === "platform" &&
+    ((item.locationCoordinatesSource === "platform" ||
+      item.locationCoordinatesSource === "geocoded") &&
       item.latitude !== undefined &&
       item.longitude !== undefined) ||
     isSpecificLocationText(item.locationAddress, item) ||
@@ -180,7 +181,7 @@ function hasSpecificLocation(item: DiscoveryItem): boolean {
   );
 }
 
-function hasVenueLevelText(item: DiscoveryItem, city: string): boolean {
+export function hasVenueLevelText(item: DiscoveryItem, city: string): boolean {
   return (
     item.venueVerified ||
     isSpecificLocationText(item.locationAddress, item) ||
@@ -239,6 +240,8 @@ export function DiscoveryScreen({
 
   const visibleItems = orderItems(items, steer, focusId, skipped);
   const current = visibleItems[0];
+  const currentVenueLabel =
+    current?.venueVerified ? current.venueName : "Venue not confirmed";
   const currentIsSaved = current
     ? savedDiscoveryIds.has(current._id) ||
       savedPlatformUrls.has(current.platformUrl)
@@ -372,6 +375,7 @@ export function DiscoveryScreen({
           <button
             onClick={onBackToCamera}
             className="glass-pill"
+            aria-label="Back to previous screen"
             style={{
               width: 40,
               height: 40,
@@ -505,7 +509,7 @@ export function DiscoveryScreen({
                 fontWeight: 500,
               }}
             >
-              Back to camera
+              Back to previous screen
             </button>
           </div>
         </div>
@@ -548,7 +552,7 @@ export function DiscoveryScreen({
         {showEmbed && current.embedUrl ? (
           <iframe
             src={current.embedUrl}
-            title={current.venueName}
+            title={currentVenueLabel}
             allow="autoplay; encrypted-media; picture-in-picture"
             allowFullScreen
             style={{
@@ -561,7 +565,7 @@ export function DiscoveryScreen({
         ) : current.thumbnailUrl ? (
           <img
             src={current.thumbnailUrl}
-            alt={current.venueName}
+            alt={currentVenueLabel}
             className="animate-ken-burns"
             draggable={false}
             onDragStart={(event) => event.preventDefault()}
@@ -622,7 +626,7 @@ export function DiscoveryScreen({
         <button
           onClick={onBackToCamera}
           className="glass-pill"
-          aria-label="Back to camera"
+          aria-label="Back to previous screen"
           style={{
             width: 40,
             height: 40,
@@ -870,7 +874,7 @@ export function DiscoveryScreen({
               color: "#F7F3EC",
             }}
           >
-            {current.venueName}
+            {currentVenueLabel}
           </h1>
 
           <div
@@ -922,6 +926,7 @@ export function DiscoveryScreen({
             )}
             {current.distanceKm !== undefined && (
               <span>
+                {current.locationCoordinatesSource === "geocoded" ? "≈ " : ""}
                 {current.distanceKm} km
                 {current.estimatedDriveMin ? ` · ~${current.estimatedDriveMin} min est.` : ""}
               </span>

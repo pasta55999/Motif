@@ -430,6 +430,56 @@ Be strictly grounded in what is actually visible in the image. Never invent a ve
   };
 }
 
+export async function analyzeBlendPrompt(prompt: string): Promise<unknown> {
+  const apiKey = process.env.LLM_API_KEY;
+  if (!apiKey) throw new GeminiVisionError("network");
+
+  const json = await withGeminiRetry(async (signal) => {
+    const res = await fetch(
+      `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.15,
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingLevel: "MINIMAL" },
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      throw new GeminiVisionError(
+        `http ${res.status}`,
+        res.status === 429 || res.status >= 500
+      );
+    }
+    try {
+      return (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+    } catch (error) {
+      if (signal.aborted) throw new GeminiVisionError("timeout");
+      if (error instanceof SyntaxError) throw new GeminiVisionError("parse");
+      throw new GeminiVisionError("network", true);
+    }
+  });
+  const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new GeminiVisionError("parse");
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new GeminiVisionError("parse");
+  }
+}
+
 export interface ExtractedVenueMetadata {
   venueName: string;
   venueVerified: boolean;
