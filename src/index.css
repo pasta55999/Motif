@@ -1191,6 +1191,109 @@ button:disabled {
   background: linear-gradient(145deg, #211e1b, #171513);
 }
 
+.blend-trip-form {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid rgba(247, 243, 236, 0.1);
+  border-radius: 17px;
+  background: rgba(247, 243, 236, 0.035);
+}
+
+.blend-trip-form label,
+.blend-suggestion-member {
+  display: grid;
+  gap: 6px;
+  color: rgba(247, 243, 236, 0.56);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.blend-trip-form input,
+.blend-suggestion-member select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(247, 243, 236, 0.13);
+  border-radius: 12px;
+  outline: none;
+  color: #f7f3ec;
+  background: rgba(0, 0, 0, 0.24);
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.blend-trip-form input:focus {
+  border-color: rgba(201, 106, 75, 0.7);
+}
+
+.blend-stepper-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.blend-number-stepper {
+  min-width: 0;
+  min-height: 42px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid rgba(247, 243, 236, 0.1);
+  border-radius: 12px;
+  color: rgba(247, 243, 236, 0.6);
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.blend-number-stepper > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.blend-number-stepper button {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(247, 243, 236, 0.11);
+  border-radius: 9px;
+  color: #f7f3ec;
+  background: rgba(247, 243, 236, 0.07);
+}
+
+.blend-number-stepper button:disabled {
+  opacity: 0.35;
+}
+
+.blend-number-stepper strong {
+  min-width: 14px;
+  color: #f7f3ec;
+  font-size: 12px;
+  text-align: center;
+}
+
+.blend-trip-save {
+  justify-self: end;
+  padding: 6px 10px;
+  border: 1px solid rgba(201, 106, 75, 0.35);
+  border-radius: 10px;
+  color: #e2a087;
+  background: rgba(201, 106, 75, 0.1);
+  font-size: 10px;
+}
+
+.blend-trip-save:disabled {
+  opacity: 0.5;
+}
+
 .blend-intro-card {
   min-height: 100px;
   display: grid;
@@ -1379,6 +1482,156 @@ button:disabled {
   margin-left: auto;
   color: rgba(247, 243, 236, 0.45);
   font-size: 9px;
+}
+
+.blend-suggestions {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid rgba(201, 106, 75, 0.2);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(201, 106, 75, 0.1), transparent 38%),
+    rgba(247, 243, 236, 0.025);
+}
+
+.blend-suggestion-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.blend-suggestion-heading h2 {
+  margin: 0 0 3px;
+  color: #f7f3ec;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.blend-suggestion-heading span {
+  color: rgba(247, 243, 236, 0.48);
+  font-size: 9px;
+}
+
+.blend-refresh-button {
+  width: 33px;
+  height: 33px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(247, 243, 236, 0.12);
+  border-radius: 11px;
+  color: #e2a087;
+  background: rgba(247, 243, 236, 0.06);
+}
+
+.blend-suggestion-member {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+  font-size: 9px;
+}
+
+.blend-suggestion-member select {
+  width: auto;
+  max-width: 170px;
+  padding: 7px 9px;
+}
+
+.blend-suggestion-member option {
+  color: #1a1715;
+}
+
+.blend-suggestion-row {
+  display: flex;
+  gap: 9px;
+  overflow-x: auto;
+  margin: 0 -13px -2px;
+  padding: 0 13px 4px;
+  scroll-snap-type: x mandatory;
+}
+
+.blend-suggestion-card {
+  width: min(76vw, 260px);
+  flex: 0 0 min(76vw, 260px);
+  overflow: hidden;
+  border: 1px solid rgba(247, 243, 236, 0.1);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.23);
+  scroll-snap-align: start;
+}
+
+.blend-suggestion-card > img {
+  width: 100%;
+  height: 120px;
+  display: block;
+  object-fit: cover;
+  background: #211e1b;
+}
+
+.blend-suggestion-copy {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+}
+
+.blend-suggestion-copy > span {
+  overflow: hidden;
+  color: #d58a70;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blend-suggestion-copy strong {
+  overflow: hidden;
+  color: #f7f3ec;
+  font-family: var(--font-serif, Georgia, serif);
+  font-size: 17px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blend-suggestion-copy p {
+  height: 32px;
+  overflow: hidden;
+  margin: 0;
+  color: rgba(247, 243, 236, 0.57);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.blend-suggestion-copy button {
+  min-height: 33px;
+  border: 1px solid rgba(201, 106, 75, 0.36);
+  border-radius: 10px;
+  color: #f4c4b2;
+  background: rgba(201, 106, 75, 0.13);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.blend-suggestion-copy button:disabled {
+  color: rgba(247, 243, 236, 0.42);
+  border-color: rgba(247, 243, 236, 0.08);
+  background: rgba(247, 243, 236, 0.04);
+}
+
+.blend-suggestion-status,
+.blend-suggestion-error {
+  margin: 0;
+  color: rgba(247, 243, 236, 0.58);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.blend-suggestion-error {
+  color: #e2a38d;
 }
 
 .blend-link-actions {
@@ -1667,6 +1920,27 @@ button:disabled {
 .blend-timeline {
   display: grid;
   gap: 10px;
+}
+
+.blend-timeline-day {
+  display: grid;
+  gap: 10px;
+}
+
+.blend-day-heading {
+  margin: 0;
+  padding: 2px 0 7px;
+  border-bottom: 1px solid rgba(247, 243, 236, 0.12);
+  color: #e4a58d;
+  font-family: var(--font-serif, Georgia, serif);
+  font-size: 21px;
+  font-weight: 500;
+}
+
+.blend-day-empty {
+  margin: 0;
+  color: rgba(247, 243, 236, 0.42);
+  font-size: 11px;
 }
 
 .blend-stop {

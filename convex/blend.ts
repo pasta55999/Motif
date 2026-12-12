@@ -12,6 +12,8 @@ import {
 } from "./blendUtils";
 import {
   buildPlatformUrl,
+  createTextAsset,
+  searchContents,
   type OrianeContentResult,
 } from "./oriane";
 import {
@@ -22,6 +24,22 @@ import {
 
 const FETCH_FAILURE =
   "Oriane couldn't fetch this post — it may be private or removed";
+
+type BlendSuggestion = {
+  platform: string;
+  platformId: string;
+  platformUrl: string;
+  venueName?: string;
+  handle?: string;
+  captionSnippet: string;
+  thumbnailUrl: string;
+};
+
+type SuggestionParams = {
+  city: string;
+  peopleCount: number;
+  days: number;
+};
 
 type ItemFields = {
   _id: Id<"blendItems">;
@@ -62,6 +80,37 @@ function mediaText(
     })
     .filter((value): value is string => typeof value === "string" && Boolean(value.trim()));
   return values.length > 0 ? values.join(" ").slice(0, 1500) : undefined;
+}
+
+function clampTripNumber(value: number | undefined, fallback: number, max: number) {
+  return Math.min(max, Math.max(1, Math.round(value ?? fallback)));
+}
+
+function suggestionQueries(
+  city: string,
+  peopleCount: number,
+  days: number,
+  sharedVibes: string[]
+): string[] {
+  const group =
+    peopleCount === 1
+      ? "solo travelers"
+      : peopleCount === 2
+        ? "couples"
+        : peopleCount <= 5
+          ? "a group of friends"
+          : "a big group";
+  const vibes = sharedVibes.slice(0, 2).join(" ");
+  return [
+    `best things to do in ${city} for ${group}`,
+    `${city} hidden gems${vibes ? ` ${vibes}` : ""}`,
+    `${city} restaurants and cafes${vibes ? ` ${vibes}` : ""}`,
+    `${days}-day ${group} itinerary in ${city}`,
+  ];
+}
+
+function suggestionKey(platform: string, platformId: string): string {
+  return `${platform.toLowerCase()}:${platformId}`;
 }
 
 function toReadyFields(
@@ -141,6 +190,178 @@ export const addLink = action({
       platform: parsed.platform,
       platformId: parsed.platformId,
       status: "pending",
+    });
+  },
+});
+
+export const suggestVideos = action({
+  args: {
+    blendId: v.id("blends"),
+    refresh: v.optional(v.boolean()),
+  },
+  handler: async (
+    ctx,
+    args
+  ): Promise<{
+    suggestions: BlendSuggestion[];
+    reused: boolean;
+    queryCount: number;
+  }> => {
+    const group = await ctx.runQuery(internal.blendData.getBlendById, {
+      blendId: args.blendId,
+    });
+    if (!group) throw new Error("Blend not found.");
+
+    const city = group.blend.city.trim() || "Dubai";
+    const peopleCount = clampTripNumber(group.blend.peopleCount, 2, 20);
+    const days = clampTripNumber(group.blend.days, 1, 7);
+    const params: SuggestionParams = { city, peopleCount, days };
+    const storedParams = group.blend.suggestionParams as
+      | SuggestionParams
+      | undefined;
+    const storedSuggestions = group.blend.suggestions as
+      | BlendSuggestion[]
+      | undefined;
+    if (
+      !args.refresh &&
+      storedSuggestions &&
+      storedParams &&
+      storedParams.city === params.city &&
+      storedParams.peopleCount === params.peopleCount &&
+      storedParams.days === params.days
+    ) {
+      return { suggestions: storedSuggestions, reused: true, queryCount: 0 };
+    }
+
+    const analysis = group.analysis?.result as
+      | { sharedVibes?: Array<{ tag?: string }> }
+      | undefined;
+    const sharedVibes = (analysis?.sharedVibes ?? [])
+      .map((item) => item.tag?.trim())
+      .filter((tag): tag is string => Boolean(tag));
+    const queries = suggestionQueries(city, peopleCount, days, sharedVibes);
+    const batches = await Promise.all(
+      queries.map(async (query) => {
+        try {
+          const assetId = await createTextAsset(query);
+          const response = await searchContents({
+            body: {
+              operator: "and",
+              filters: {
+                visualSimilarity: {
+                  includes: {
+                    values: [{ assetId, minScore: 0.15 }],
+                  },
+                },
+                format: { includes: ["video"] },
+              },
+            },
+            limit: 6,
+            projection: "default",
+            sort: "visualSimilarity:desc",
+          });
+          return { results: response.results, failed: false };
+        } catch {
+          return { results: [], failed: true };
+        }
+      })
+    );
+    if (batches.every((batch) => batch.failed)) {
+      throw new Error("Video suggestions couldn't load. Try refreshing.");
+    }
+
+    const existingItems = new Set(
+      group.items.map((item) =>
+        suggestionKey(item.platform, item.platformId)
+      )
+    );
+    const seen = new Set(existingItems);
+    const maximum = Math.min(10, Math.max(4, days * 3));
+    const chosen: Array<{
+      suggestion: BlendSuggestion;
+      content: OrianeContentResult;
+    }> = [];
+    for (const content of batches.flatMap((batch) => batch.results)) {
+      const platform = content.platform?.toLowerCase().trim();
+      const platformId = content.platformId?.trim();
+      const thumbnailUrl = content.thumbnailMediaUrl?.trim();
+      if (
+        !platform ||
+        !["instagram", "tiktok", "youtube"].includes(platform) ||
+        !platformId ||
+        !thumbnailUrl
+      ) {
+        continue;
+      }
+      const key = suggestionKey(platform, platformId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const handle = content.profileHandle?.trim() || undefined;
+      const caption = (content.caption || content.title || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      chosen.push({
+        suggestion: {
+          platform,
+          platformId,
+          platformUrl: buildPlatformUrl(platform, platformId, handle ?? "")
+            .platformUrl,
+          venueName: content.locationName?.trim() || undefined,
+          handle,
+          captionSnippet: caption
+            ? caption.slice(0, 180)
+            : "Creator caption unavailable",
+          thumbnailUrl,
+        },
+        content,
+      });
+      if (chosen.length >= maximum) break;
+    }
+
+    await Promise.all(
+      chosen.map(({ suggestion, content }) =>
+        ctx.runMutation(internal.blendData.saveCachedContent, {
+          key: suggestionKey(suggestion.platform, suggestion.platformId),
+          platform: suggestion.platform,
+          platformId: suggestion.platformId,
+          content,
+        })
+      )
+    );
+    const suggestions = chosen.map(({ suggestion }) => suggestion);
+    await ctx.runMutation(internal.blendData.saveSuggestions, {
+      blendId: args.blendId,
+      ...params,
+      suggestions,
+    });
+    return { suggestions, reused: false, queryCount: queries.length };
+  },
+});
+
+export const addSuggestion = action({
+  args: {
+    blendId: v.id("blends"),
+    memberId: v.id("blendMembers"),
+    platform: v.string(),
+    platformId: v.string(),
+  },
+  handler: async (ctx, args): Promise<Id<"blendItems">> => {
+    const group = await ctx.runQuery(internal.blendData.getBlendById, {
+      blendId: args.blendId,
+    });
+    if (!group) throw new Error("Blend not found.");
+    const suggestion = (group.blend.suggestions as
+      | BlendSuggestion[]
+      | undefined)?.find(
+      (item) =>
+        item.platform.toLowerCase() === args.platform.toLowerCase() &&
+        item.platformId === args.platformId
+    );
+    if (!suggestion) throw new Error("That suggestion is no longer available.");
+    return await ctx.runAction(api.blend.addLink, {
+      blendId: args.blendId,
+      memberId: args.memberId,
+      url: suggestion.platformUrl,
     });
   },
 });
@@ -632,8 +853,13 @@ export const analyzeBlend = action({
       )
       .slice(0, 5);
 
-    let itineraryCandidates = ranked;
-    const needsFallback = itineraryCandidates.length < 3;
+    const targetStopCount = group.blend.days
+      ? group.blend.days * 3
+      : 3;
+    let itineraryCandidates = group.blend.days
+      ? ranked.slice(0, targetStopCount)
+      : ranked;
+    const needsFallback = itineraryCandidates.length < targetStopCount;
     const queryTags = sharedVibes
       .slice(0, 4)
       .map((value) => value.tag)
@@ -673,6 +899,9 @@ export const analyzeBlend = action({
           longitude?: number;
           locationCoordinatesSource?: string;
         }>;
+        const fallbackLimit = group.blend.days
+          ? targetStopCount - itineraryCandidates.length
+          : Math.min(2, targetStopCount - itineraryCandidates.length);
         fallbackStops = recommendationItems
           .filter(
             (item) =>
@@ -680,7 +909,7 @@ export const analyzeBlend = action({
               item.venueVerified &&
               item.hasVenueLevelLocation
           )
-          .slice(0, 2)
+          .slice(0, fallbackLimit)
           .map((item) => ({
             venue: item.venueName,
             area: item.locationAddress || item.locationCity || item.locationName,
@@ -748,6 +977,12 @@ export const analyzeBlend = action({
     }
 
     const orderedStops = orderByTimeAndDistance(itineraryCandidates);
+    const dayCount = group.blend.days;
+    const totalStops = orderedStops.length + fallbackStops.length;
+    const dayForIndex = (index: number) =>
+      dayCount && totalStops > 0
+        ? Math.min(dayCount, Math.floor((index * dayCount) / totalStops) + 1)
+        : undefined;
     const itinerary = orderedStops.map((stop, index) => {
       const next = orderedStops[index + 1];
       const distanceToNextKm =
@@ -777,8 +1012,15 @@ export const analyzeBlend = action({
         coordinatesSource: stop.coordinatesSource,
         why: stop.why,
         distanceToNextKm,
+        day: dayForIndex(index),
       };
     });
+    if (dayCount) {
+      fallbackStops = fallbackStops.map((stop, index) => ({
+        ...stop,
+        day: dayForIndex(orderedStops.length + index),
+      }));
+    }
     const result: Record<string, unknown> = {
       itemTags: tagRows,
       groupSimilarity,

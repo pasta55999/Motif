@@ -12,10 +12,17 @@ export const createBlend = mutation({
     title: v.string(),
     city: v.string(),
     creatorName: v.string(),
+    peopleCount: v.optional(v.number()),
+    days: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const title = cleanName(args.title) || "A motif blend";
     const city = cleanName(args.city) || "Dubai";
+    const peopleCount = Math.min(
+      20,
+      Math.max(1, Math.round(args.peopleCount ?? 2))
+    );
+    const days = Math.min(7, Math.max(1, Math.round(args.days ?? 1)));
     let code = "";
     for (let attempt = 0; attempt < 8; attempt += 1) {
       code = Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -33,6 +40,8 @@ export const createBlend = mutation({
       code,
       title,
       city,
+      peopleCount,
+      days,
       creatorDeviceId: args.deviceId,
       createdAt,
     });
@@ -43,6 +52,24 @@ export const createBlend = mutation({
       createdAt,
     });
     return code;
+  },
+});
+
+export const updateTrip = mutation({
+  args: {
+    blendId: v.id("blends"),
+    city: v.string(),
+    peopleCount: v.number(),
+    days: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const blend = await ctx.db.get(args.blendId);
+    if (!blend) throw new Error("Blend not found.");
+    await ctx.db.patch(args.blendId, {
+      city: cleanName(args.city) || "Dubai",
+      peopleCount: Math.min(20, Math.max(1, Math.round(args.peopleCount))),
+      days: Math.min(7, Math.max(1, Math.round(args.days))),
+    });
   },
 });
 
@@ -196,6 +223,36 @@ export const saveCachedContent = internalMutation({
     return await ctx.db.insert("orianeContentCache", {
       ...args,
       acquiredAt: Date.now(),
+    });
+  },
+});
+
+export const saveSuggestions = internalMutation({
+  args: {
+    blendId: v.id("blends"),
+    city: v.string(),
+    peopleCount: v.number(),
+    days: v.number(),
+    suggestions: v.array(
+      v.object({
+        platform: v.string(),
+        platformId: v.string(),
+        platformUrl: v.string(),
+        venueName: v.optional(v.string()),
+        handle: v.optional(v.string()),
+        captionSnippet: v.string(),
+        thumbnailUrl: v.string(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.blendId, {
+      suggestionParams: {
+        city: args.city,
+        peopleCount: args.peopleCount,
+        days: args.days,
+      },
+      suggestions: args.suggestions,
     });
   },
 });

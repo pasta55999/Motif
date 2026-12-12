@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import L from "leaflet";
@@ -10,7 +10,9 @@ import {
   Link2,
   LoaderCircle,
   MapPin,
+  Minus,
   Plus,
+  RefreshCw,
   Share2,
   Trash2,
   UsersRound,
@@ -39,6 +41,7 @@ interface BlendScreenProps {
 
 interface ItineraryStop {
   venue: string;
+  day?: number;
   area?: string;
   memberName: string;
   thumbnailUrl?: string;
@@ -52,6 +55,31 @@ interface ItineraryStop {
   distanceToNextKm?: number;
 }
 
+interface FallbackStop {
+  venue?: string;
+  day?: number;
+  area?: string;
+  memberName?: string;
+  thumbnailUrl?: string;
+  platformUrl?: string;
+  priceMention?: string;
+  bestTime?: string;
+  latitude?: number;
+  longitude?: number;
+  coordinatesSource?: string;
+  why?: string;
+}
+
+interface BlendSuggestion {
+  platform: string;
+  platformId: string;
+  platformUrl: string;
+  venueName?: string;
+  handle?: string;
+  captionSnippet: string;
+  thumbnailUrl: string;
+}
+
 interface BlendAnalysis {
   groupSimilarity?: number;
   pairwise?: Array<{ memberA: string; memberB: string; score: number }>;
@@ -63,7 +91,7 @@ interface BlendAnalysis {
   topCreators?: Array<{ name: string; count: number }>;
   memberTastes?: Array<{ name: string; tags: string[] }>;
   itinerary?: ItineraryStop[];
-  fallbackStops?: Array<Record<string, unknown>>;
+  fallbackStops?: FallbackStop[];
   fallbackApplied?: boolean;
   analyzedItemCount?: number;
 }
@@ -95,6 +123,9 @@ export function BlendScreen({
   const [tab, setTab] = useState<BlendTab>("Collect");
   const [creatorName, setCreatorName] = useState("");
   const [title, setTitle] = useState("");
+  const [tripCity, setTripCity] = useState(city);
+  const [peopleCount, setPeopleCount] = useState(2);
+  const [days, setDays] = useState(1);
   const [nameToJoin, setNameToJoin] = useState("");
   const [memberName, setMemberName] = useState("");
   const [selectedMemberId, setSelectedMemberId] =
@@ -102,28 +133,43 @@ export function BlendScreen({
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [working, setWorking] = useState(false);
+  const [tripBusy, setTripBusy] = useState(false);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
+  const [addingSuggestionKey, setAddingSuggestionKey] = useState<string | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const suggestionRequestKey = useRef<string | null>(null);
 
   const blend = useQuery(
     api.blendData.getBlend,
     code ? { code } : "skip"
   );
   const createBlend = useMutation(api.blendData.createBlend);
+  const updateTrip = useMutation(api.blendData.updateTrip);
   const joinBlend = useMutation(api.blendData.joinBlend);
   const addMember = useMutation(api.blendData.addMember);
   const addLink = useAction(api.blend.addLink);
+  const suggestVideos = useAction(api.blend.suggestVideos);
+  const addSuggestion = useAction(api.blend.addSuggestion);
   const removeItem = useMutation(api.blendData.removeItem);
   const analyzeBlend = useAction(api.blend.analyzeBlend);
 
   const localMember = blend?.members.find(
     (member) => member.deviceId === deviceId
   );
+  const selectedMember = blend?.members.find(
+    (member) => member._id === selectedMemberId
+  );
   const currentMemberId =
-    selectedMemberId ??
+    selectedMember?._id ??
     localMember?._id ??
-    (blend?.members.length === 1 ? blend.members[0]._id : null);
+    blend?.members[0]?._id ??
+    null;
   const analysis = blend?.analysis?.result as BlendAnalysis | undefined;
+  const suggestions = (blend?.blend.suggestions ?? []) as BlendSuggestion[];
   const readyMembers = useMemo(
     () =>
       new Set(
@@ -135,13 +181,130 @@ export function BlendScreen({
   );
   const readyCount =
     blend?.items.filter((item) => item.status === "ready").length ?? 0;
-  const mapStops = (analysis?.itinerary ?? []).filter(
+  const mapStops = [
+    ...(analysis?.itinerary ?? []),
+    ...(analysis?.fallbackStops ?? []).map((stop) => ({
+      ...stop,
+      venue: stop.venue ?? "Suggested place",
+    })),
+  ].filter(
     (stop) => stop.latitude !== undefined && stop.longitude !== undefined
   );
+  const timelineStops: Array<{
+    day?: number;
+    venue: string;
+    area?: string;
+    memberName: string;
+    thumbnailUrl?: string;
+    platformUrl?: string;
+    priceMention?: string;
+    bestTime?: string;
+    latitude?: number;
+    longitude?: number;
+    coordinatesSource?: string;
+    why: string;
+    distanceToNextKm?: number;
+    isFallback: boolean;
+    key: string;
+  }> = [
+    ...(analysis?.itinerary ?? []).map((stop, index) => ({
+      ...stop,
+      isFallback: false,
+      key: `stop-${stop.venue}-${index}`,
+    })),
+    ...(analysis?.fallbackStops ?? []).map((stop, index) => ({
+      day: stop.day,
+      venue: stop.venue ?? "Suggested place",
+      area: stop.area,
+      memberName: "motif",
+      thumbnailUrl: stop.thumbnailUrl,
+      platformUrl: stop.platformUrl,
+      priceMention: stop.priceMention,
+      bestTime: stop.bestTime,
+      latitude: stop.latitude,
+      longitude: stop.longitude,
+      coordinatesSource: stop.coordinatesSource,
+      why: stop.why ?? "motif match for your shared vibe",
+      isFallback: true,
+      key: `fallback-${index}`,
+    })),
+  ];
+  const tripDays = blend?.blend.days;
+  const itineraryGroups = tripDays
+    ? Array.from({ length: tripDays }, (_, index) => {
+        const day = index + 1;
+        return {
+          day,
+          stops: timelineStops.filter((stop) => stop.day === day),
+        };
+      })
+    : [{ day: undefined, stops: timelineStops }];
 
   useEffect(() => {
     if (!selectedMemberId && localMember) setSelectedMemberId(localMember._id);
   }, [localMember, selectedMemberId]);
+
+  useEffect(() => {
+    if (!code) setTripCity(city);
+  }, [city, code]);
+
+  useEffect(() => {
+    if (!blend) return;
+    setTripCity(blend.blend.city);
+    setPeopleCount(blend.blend.peopleCount ?? 2);
+    setDays(blend.blend.days ?? 1);
+  }, [
+    blend?.blend._id,
+    blend?.blend.city,
+    blend?.blend.peopleCount,
+    blend?.blend.days,
+  ]);
+
+  useEffect(() => {
+    if (!blend || !(localMember || selectedMember)) return;
+    const params = blend.blend.suggestionParams;
+    const isCurrent =
+      params?.city === blend.blend.city &&
+      params.peopleCount === (blend.blend.peopleCount ?? 2) &&
+      params.days === (blend.blend.days ?? 1) &&
+      blend.blend.suggestions !== undefined;
+    const requestKey = [
+      blend.blend._id,
+      blend.blend.city,
+      blend.blend.peopleCount ?? 2,
+      blend.blend.days ?? 1,
+    ].join(":");
+    if (isCurrent) {
+      suggestionRequestKey.current = requestKey;
+      return;
+    }
+    if (suggestionRequestKey.current === requestKey) return;
+    suggestionRequestKey.current = requestKey;
+    setSuggestionsLoading(true);
+    setSuggestionsError(null);
+    void suggestVideos({ blendId: blend.blend._id })
+      .then(() => setSuggestionsError(null))
+      .catch((cause) =>
+        setSuggestionsError(
+          cause instanceof Error
+            ? cause.message
+            : "Suggestions couldn't load right now."
+        )
+      )
+      .finally(() => setSuggestionsLoading(false));
+  }, [
+    blend?.blend._id,
+    blend?.blend.city,
+    blend?.blend.peopleCount,
+    blend?.blend.days,
+    blend?.blend.suggestionParams?.city,
+    blend?.blend.suggestionParams?.peopleCount,
+    blend?.blend.suggestionParams?.days,
+    blend?.blend.suggestions,
+    localMember,
+    selectedMember,
+    suggestVideos,
+  ]);
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -151,8 +314,10 @@ export function BlendScreen({
       const nextCode = await createBlend({
         deviceId,
         title,
-        city,
+        city: tripCity.trim() || city,
         creatorName,
+        peopleCount,
+        days,
       });
       onCreated(nextCode);
       setNotice("Your blend is ready to share.");
@@ -160,6 +325,72 @@ export function BlendScreen({
       setError(cause instanceof Error ? cause.message : "Couldn't create this blend.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveTrip = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!blend) return;
+    setTripBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateTrip({
+        blendId: blend.blend._id,
+        city: tripCity,
+        peopleCount,
+        days,
+      });
+      setNotice("Trip details updated.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn't update this trip.");
+    } finally {
+      setTripBusy(false);
+    }
+  };
+
+  const refreshSuggestions = async () => {
+    if (!blend) return;
+    suggestionRequestKey.current = [
+      blend.blend._id,
+      blend.blend.city,
+      blend.blend.peopleCount ?? 2,
+      blend.blend.days ?? 1,
+    ].join(":");
+    setSuggestionsLoading(true);
+    setSuggestionsError(null);
+    try {
+      await suggestVideos({ blendId: blend.blend._id, refresh: true });
+    } catch (cause) {
+      setSuggestionsError(
+        cause instanceof Error
+          ? cause.message
+          : "Suggestions couldn't load right now."
+      );
+    } finally {
+      setSuggestionsLoading(false);
+    }
+  };
+
+  const addSuggestedVideo = async (suggestion: BlendSuggestion) => {
+    if (!blend || !currentMemberId) return;
+    const key = `${suggestion.platform}:${suggestion.platformId}`;
+    setAddingSuggestionKey(key);
+    setError(null);
+    try {
+      await addSuggestion({
+        blendId: blend.blend._id,
+        memberId: currentMemberId,
+        platform: suggestion.platform,
+        platformId: suggestion.platformId,
+      });
+      setNotice("Video added to this blend.");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Couldn't add that suggestion."
+      );
+    } finally {
+      setAddingSuggestionKey(null);
     }
   };
 
@@ -294,6 +525,32 @@ export function BlendScreen({
             />
           </label>
           <label>
+            Destination
+            <input
+              value={tripCity}
+              onChange={(event) => setTripCity(event.target.value)}
+              placeholder="Dubai"
+              maxLength={80}
+              required
+            />
+          </label>
+          <div className="blend-stepper-row">
+            <NumberStepper
+              label="People"
+              value={peopleCount}
+              min={1}
+              max={20}
+              onChange={setPeopleCount}
+            />
+            <NumberStepper
+              label="Days"
+              value={days}
+              min={1}
+              max={7}
+              onChange={setDays}
+            />
+          </div>
+          <label>
             Your name
             <input
               value={creatorName}
@@ -323,7 +580,7 @@ export function BlendScreen({
         </div>
       )}
 
-      {code && blend && !localMember && (
+      {code && blend && !localMember && !selectedMember && (
         <form className="blend-create-form" onSubmit={(event) => void join(event)}>
           <div className="blend-intro-card">
             <UsersRound size={24} />
@@ -345,8 +602,37 @@ export function BlendScreen({
         </form>
       )}
 
-      {code && blend && (localMember || selectedMemberId) && (
+      {code && blend && (localMember || selectedMember) && (
         <>
+          <form className="blend-trip-form" onSubmit={(event) => void saveTrip(event)}>
+            <label>
+              Destination
+              <input
+                value={tripCity}
+                onChange={(event) => setTripCity(event.target.value)}
+                maxLength={80}
+              />
+            </label>
+            <div className="blend-stepper-row">
+              <NumberStepper
+                label="People"
+                value={peopleCount}
+                min={1}
+                max={20}
+                onChange={setPeopleCount}
+              />
+              <NumberStepper
+                label="Days"
+                value={days}
+                min={1}
+                max={7}
+                onChange={setDays}
+              />
+            </div>
+            <button className="blend-trip-save" disabled={tripBusy}>
+              {tripBusy ? "Updating…" : "Update trip"}
+            </button>
+          </form>
           <nav className="blend-tabs" aria-label="Blend sections">
             {(["Collect", "Analysis", "Itinerary"] as const).map((value) => (
               <button
@@ -384,6 +670,113 @@ export function BlendScreen({
                     <Plus size={17} />
                   </button>
                 </form>
+
+                <section className="blend-suggestions">
+                  <div className="blend-suggestion-heading">
+                    <div>
+                      <h2 className="font-serif">Suggested for your trip</h2>
+                      <span>
+                        {blend.blend.city} · {blend.blend.peopleCount ?? 2}{" "}
+                        people · {blend.blend.days ?? 1}{" "}
+                        {(blend.blend.days ?? 1) === 1 ? "day" : "days"}
+                      </span>
+                    </div>
+                    <button
+                      className="blend-refresh-button"
+                      onClick={() => void refreshSuggestions()}
+                      disabled={suggestionsLoading}
+                      aria-label="Refresh video suggestions"
+                    >
+                      <RefreshCw
+                        size={15}
+                        className={suggestionsLoading ? "home-voice-spinner" : ""}
+                      />
+                    </button>
+                  </div>
+                  <label className="blend-suggestion-member">
+                    Add as
+                    <select
+                      value={currentMemberId ? String(currentMemberId) : ""}
+                      onChange={(event) =>
+                        setSelectedMemberId(
+                          event.target.value as Id<"blendMembers">
+                        )
+                      }
+                    >
+                      {blend.members.map((member) => (
+                        <option key={member._id} value={String(member._id)}>
+                          {member.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {suggestionsLoading && suggestions.length === 0 && (
+                    <p className="blend-suggestion-status">
+                      Looking for real posts for your trip…
+                    </p>
+                  )}
+                  {suggestionsLoading && suggestions.length > 0 && (
+                    <p className="blend-suggestion-status">
+                      Refreshing trip suggestions…
+                    </p>
+                  )}
+                  {suggestionsError && (
+                    <p className="blend-suggestion-error" role="alert">
+                      {suggestionsError}
+                    </p>
+                  )}
+                  {suggestions.length > 0 ? (
+                    <div className="blend-suggestion-row">
+                      {suggestions.map((suggestion) => {
+                        const key = `${suggestion.platform}:${suggestion.platformId}`;
+                        const added = blend.items.some(
+                          (item) =>
+                            `${item.platform.toLowerCase()}:${item.platformId}` ===
+                            key
+                        );
+                        const adding = addingSuggestionKey === key;
+                        return (
+                          <article className="blend-suggestion-card" key={key}>
+                            <img
+                              src={suggestion.thumbnailUrl}
+                              alt=""
+                              loading="lazy"
+                            />
+                            <div className="blend-suggestion-copy">
+                              <span>
+                                {suggestion.platform}
+                                {suggestion.handle
+                                  ? ` · @${suggestion.handle.replace(/^@/, "")}`
+                                  : ""}
+                              </span>
+                              <strong>
+                                {suggestion.venueName || "Place not named in post"}
+                              </strong>
+                              <p>{suggestion.captionSnippet}</p>
+                              <button
+                                onClick={() => void addSuggestedVideo(suggestion)}
+                                disabled={!currentMemberId || added || adding}
+                              >
+                                {added
+                                  ? "Added"
+                                  : adding
+                                    ? "Adding…"
+                                    : "+ Add to Blend"}
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    !suggestionsLoading &&
+                    !suggestionsError && (
+                      <p className="blend-suggestion-status">
+                        No videos found yet. Refresh to try another search.
+                      </p>
+                    )
+                  )}
+                </section>
 
                 <form className="blend-link-form" onSubmit={(event) => void addPost(event)}>
                   <div className="blend-link-heading">
@@ -549,73 +942,94 @@ export function BlendScreen({
               <div className="blend-itinerary">
                 {analysis?.fallbackApplied && (
                   <p className="blend-fallback-note">
-                    Fewer than three shared venues were grounded. These real Oriane matches extend the itinerary.
+                    Not enough grounded creator venues were found for every day, so real Oriane matches extend the itinerary.
                   </p>
                 )}
                 {(analysis?.itinerary?.length || analysis?.fallbackStops?.length) ? (
                   <>
                     <div className="blend-timeline">
-                      {(analysis?.itinerary ?? []).map((stop, index) => (
-                        <article className="blend-stop" key={`${stop.venue}-${index}`}>
-                          <div className="blend-stop-index">{index + 1}</div>
-                          {stop.thumbnailUrl && <img src={stop.thumbnailUrl} alt="" />}
-                          <div className="blend-stop-copy">
-                            <span>{stop.bestTime ?? "A good time"} · {stop.memberName}</span>
-                            <h2 className="font-serif">{stop.venue}</h2>
-                            {stop.area && <p>{stop.area}</p>}
-                            <p className="blend-stop-why">{stop.why}</p>
-                            {stop.priceMention && <small>{stop.priceMention} (creator-stated)</small>}
-                            {stop.distanceToNextKm !== undefined && (
-                              <small>
-                                {stop.coordinatesSource === "geocoded" ? "≈ " : ""}
-                                {stop.distanceToNextKm.toFixed(1)} km to next
-                              </small>
-                            )}
-                            <div>
-                              <a
-                                href={buildDirectionsUrl({
-                                  venueName: stop.venue,
-                                  venueVerified: true,
-                                  locationAddress: stop.area,
-                                  city,
-                                  latitude: stop.latitude,
-                                  longitude: stop.longitude,
-                                })}
-                                target="_blank"
-                                rel="noreferrer"
+                      {itineraryGroups.map((group) => (
+                        <section
+                          className="blend-timeline-day"
+                          key={group.day ?? "all-days"}
+                        >
+                          {group.day && (
+                            <h2 className="blend-day-heading">
+                              Day {group.day}
+                            </h2>
+                          )}
+                          {group.stops.map((stop) => {
+                            const stopIndex = timelineStops.findIndex(
+                              (item) => item.key === stop.key
+                            );
+                            return (
+                              <article
+                                className={`blend-stop${stop.isFallback ? " is-fallback" : ""}`}
+                                key={stop.key}
                               >
-                                <MapPin size={13} /> GO
-                              </a>
-                              {stop.platformUrl && (
-                                <a href={stop.platformUrl} target="_blank" rel="noreferrer">
-                                  Source <ArrowUpRight size={12} />
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                      {(analysis?.fallbackStops ?? []).map((stop, index) => (
-                        <article className="blend-stop is-fallback" key={`fallback-${index}`}>
-                          <div className="blend-stop-index">{(analysis?.itinerary?.length ?? 0) + index + 1}</div>
-                          <div className="blend-stop-copy">
-                            <span>motif recommendation</span>
-                            <h2 className="font-serif">{String(stop.venue ?? "Creator-shared place")}</h2>
-                            <p>{String(stop.why ?? "motif match for your shared vibe")}</p>
-                            <a
-                              href={buildDirectionsUrl({
-                                venueName: String(stop.venue ?? ""),
-                                venueVerified: true,
-                                locationAddress: typeof stop.area === "string" ? stop.area : undefined,
-                                city,
-                              })}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              <MapPin size={13} /> GO
-                            </a>
-                          </div>
-                        </article>
+                                <div className="blend-stop-index">
+                                  {stopIndex + 1}
+                                </div>
+                                {stop.thumbnailUrl && (
+                                  <img src={stop.thumbnailUrl} alt="" />
+                                )}
+                                <div className="blend-stop-copy">
+                                  <span>
+                                    {stop.isFallback
+                                      ? "motif recommendation"
+                                      : `${stop.bestTime ?? "A good time"} · ${stop.memberName}`}
+                                  </span>
+                                  <h2 className="font-serif">{stop.venue}</h2>
+                                  {stop.area && <p>{stop.area}</p>}
+                                  <p className="blend-stop-why">{stop.why}</p>
+                                  {stop.priceMention && (
+                                    <small>
+                                      {stop.priceMention} (creator-stated)
+                                    </small>
+                                  )}
+                                  {stop.distanceToNextKm !== undefined && (
+                                    <small>
+                                      {stop.coordinatesSource === "geocoded"
+                                        ? "≈ "
+                                        : ""}
+                                      {stop.distanceToNextKm.toFixed(1)} km to next
+                                    </small>
+                                  )}
+                                  <div>
+                                    <a
+                                      href={buildDirectionsUrl({
+                                        venueName: stop.venue,
+                                        venueVerified: true,
+                                        locationAddress: stop.area,
+                                        city: blend.blend.city,
+                                        latitude: stop.latitude,
+                                        longitude: stop.longitude,
+                                      })}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      <MapPin size={13} /> GO
+                                    </a>
+                                    {stop.platformUrl && (
+                                      <a
+                                        href={stop.platformUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        Source <ArrowUpRight size={12} />
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              </article>
+                            );
+                          })}
+                          {group.day && group.stops.length === 0 && (
+                            <p className="blend-day-empty">
+                              No stops assigned yet.
+                            </p>
+                          )}
+                        </section>
                       ))}
                     </div>
                     {mapStops.length > 0 && (
@@ -682,6 +1096,45 @@ function Breakdown({
         <p key={row.name}>{row.name}<b>{row.count}</b></p>
       ))}
       {rows.length === 0 && <small>Not stated in shared posts</small>}
+    </div>
+  );
+}
+
+function NumberStepper({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <div className="blend-number-stepper">
+      <span>{label}</span>
+      <div>
+        <button
+          type="button"
+          aria-label={`Decrease ${label}`}
+          disabled={value <= min}
+          onClick={() => onChange(Math.max(min, value - 1))}
+        >
+          <Minus size={14} />
+        </button>
+        <strong>{value}</strong>
+        <button
+          type="button"
+          aria-label={`Increase ${label}`}
+          disabled={value >= max}
+          onClick={() => onChange(Math.min(max, value + 1))}
+        >
+          <Plus size={14} />
+        </button>
+      </div>
     </div>
   );
 }

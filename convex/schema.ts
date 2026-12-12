@@ -158,6 +158,28 @@ export default defineSchema({
     code: v.string(),
     title: v.string(),
     city: v.string(),
+    peopleCount: v.optional(v.number()),
+    days: v.optional(v.number()),
+    suggestionParams: v.optional(
+      v.object({
+        city: v.string(),
+        peopleCount: v.number(),
+        days: v.number(),
+      })
+    ),
+    suggestions: v.optional(
+      v.array(
+        v.object({
+          platform: v.string(),
+          platformId: v.string(),
+          platformUrl: v.string(),
+          venueName: v.optional(v.string()),
+          handle: v.optional(v.string()),
+          captionSnippet: v.string(),
+          thumbnailUrl: v.string(),
+        })
+      )
+    ),
     creatorDeviceId: v.string(),
     createdAt: v.number(),
   })
