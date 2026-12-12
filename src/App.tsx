@@ -7,7 +7,7 @@ import {
   type GpsState,
 } from "./lib/device";
 import { friendlyError } from "./lib/errors";
-import type { PreparedImage } from "./lib/image";
+import { compressImageFromBlob, type PreparedImage } from "./lib/image";
 import { CaptureScreen } from "./screens/CaptureScreen";
 import { ProcessingScreen } from "./screens/ProcessingScreen";
 import { DiscoveryScreen } from "./screens/DiscoveryScreen";
@@ -55,6 +55,71 @@ interface IntegrationStatus {
   orianeError?: string;
 }
 
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+interface SharedRecord {
+  title: string;
+  text: string;
+  url: string;
+  image: Blob | null;
+}
+
+const SHARE_CACHE = "motif-share";
+const SOCIAL_LINK_URL =
+  /(?:^|[^a-z0-9._-])(?:https?:\/\/)?(?:www\.)?(?:instagram\.com|tiktok\.com|youtube\.com|youtu\.be)(?:[/:?#\s)]|$)/i;
+const SOCIAL_LINK_ERROR =
+  "Links can't be resolved yet — paste or upload a screenshot of the post instead.";
+const SHARED_IMAGE_ERROR =
+  "Couldn't read that image. HEIC/RAW files aren't supported in this browser — try JPG, PNG or WebP.";
+const IOS_INSTALL_HINT_KEY = "motif-ios-install-hint-shown-v1";
+
+async function takeSharedRecord(): Promise<SharedRecord | null> {
+  if (typeof caches === "undefined") return null;
+  const cache = await caches.open(SHARE_CACHE);
+  try {
+    const metaResponse = await cache.match("/__shared-meta");
+    if (!metaResponse) return null;
+    const meta = (await metaResponse.json()) as {
+      title?: unknown;
+      text?: unknown;
+      url?: unknown;
+      hasImage?: unknown;
+    };
+    const imageResponse =
+      meta.hasImage === true ? await cache.match("/__shared") : undefined;
+    return {
+      title: typeof meta.title === "string" ? meta.title : "",
+      text: typeof meta.text === "string" ? meta.text : "",
+      url: typeof meta.url === "string" ? meta.url : "",
+      image: imageResponse ? await imageResponse.blob() : null,
+    };
+  } finally {
+    await Promise.all([
+      cache.delete("/__shared"),
+      cache.delete("/__shared-meta"),
+    ]);
+  }
+}
+
+function getStandaloneState(): boolean {
+  const appleStandalone = (navigator as Navigator & { standalone?: boolean })
+    .standalone;
+  return (
+    appleStandalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches
+  );
+}
+
+function isIosDevice(): boolean {
+  return (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
 export function App() {
   const deviceId = useMemo(() => getOrCreateDeviceId(), []);
   const processingRef = useRef(false);
@@ -81,6 +146,15 @@ export function App() {
   );
   const [integrationStatus, setIntegrationStatus] =
     useState<IntegrationStatus | null>(null);
+  const [profileReady, setProfileReady] = useState(false);
+  const [installPromptEvent, setInstallPromptEvent] =
+    useState<InstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [showIosInstallHint, setShowIosInstallHint] = useState(false);
+  const [shareRequested, setShareRequested] = useState(false);
+  const [sharedRecord, setSharedRecord] = useState<SharedRecord | null>(null);
+  const shareReadStarted = useRef(false);
+  const shareHandled = useRef(false);
 
   const navigateTo = useCallback((nextView: View) => {
     if (nextView !== "capture") setErrorMsg(null);
@@ -153,22 +227,96 @@ export function App() {
   }, [activeCaptureId, discoveryData, navigateTo, view]);
 
   useEffect(() => {
-    void ensureProfile({ deviceId }).catch((err) =>
-      setErrorMsg(friendlyError(err))
-    );
+    let active = true;
+    void ensureProfile({ deviceId })
+      .then(() => {
+        if (active) setProfileReady(true);
+      })
+      .catch((err) => {
+        if (active) setErrorMsg(friendlyError(err));
+      });
     void checkIntegrations({})
       .then((res) =>
-        setIntegrationStatus({ ...res, backendReachable: true })
+        active && setIntegrationStatus({ ...res, backendReachable: true })
       )
-      .catch(() =>
-        setIntegrationStatus({
-          backendReachable: false,
-          geminiConfigured: false,
-          orianeConfigured: false,
-          orianeConnected: false,
-        })
-      );
+      .catch(() => {
+        if (active) {
+          setIntegrationStatus({
+            backendReachable: false,
+            geminiConfigured: false,
+            orianeConfigured: false,
+            orianeConnected: false,
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [deviceId, ensureProfile, checkIntegrations]);
+
+  useEffect(() => {
+    if (shareReadStarted.current) return;
+    if (new URLSearchParams(window.location.search).get("share") !== "1") return;
+    shareReadStarted.current = true;
+    setErrorMsg(null);
+    navigateTo("capture");
+    window.history.replaceState(null, "", "/");
+    void takeSharedRecord()
+      .then((record) => {
+        setSharedRecord(record);
+        setShareRequested(true);
+      })
+      .catch(() => {
+        setSharedRecord(null);
+        setShareRequested(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    const standalone = getStandaloneState();
+    setIsStandalone(standalone);
+    if (!standalone && isIosDevice()) {
+      try {
+        if (!localStorage.getItem(IOS_INSTALL_HINT_KEY)) {
+          setShowIosInstallHint(true);
+          localStorage.setItem(IOS_INSTALL_HINT_KEY, "1");
+        }
+      } catch {
+        setShowIosInstallHint(true);
+      }
+    }
+
+    const onBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPromptEvent(event as InstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setInstallPromptEvent(null);
+      setShowIosInstallHint(false);
+      setIsStandalone(true);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
+
+  const handleInstall = useCallback(async () => {
+    const prompt = installPromptEvent;
+    if (!prompt) return;
+    setInstallPromptEvent(null);
+    try {
+      await prompt.prompt();
+      await prompt.userChoice;
+    } catch {}
+  }, [installPromptEvent]);
+
+  const dismissInstallHint = useCallback(() => {
+    setInstallPromptEvent(null);
+    setShowIosInstallHint(false);
+  }, []);
 
   const requestGps = useCallback(() => {
     if (!navigator.geolocation) {
@@ -237,6 +385,48 @@ export function App() {
       view,
     ]
   );
+
+  useEffect(() => {
+    if (
+      !shareRequested ||
+      !deviceId ||
+      !profileReady ||
+      profile === undefined ||
+      shareHandled.current
+    ) {
+      return;
+    }
+    shareHandled.current = true;
+    void (async () => {
+      if (sharedRecord?.image) {
+        try {
+          const prepared = await compressImageFromBlob(sharedRecord.image);
+          await handleCapture(prepared, "screenshot");
+        } catch {
+          setErrorMsg(SHARED_IMAGE_ERROR);
+        }
+        return;
+      }
+
+      if (
+        sharedRecord &&
+        SOCIAL_LINK_URL.test(
+          `${sharedRecord.title} ${sharedRecord.text} ${sharedRecord.url}`
+        )
+      ) {
+        setErrorMsg(SOCIAL_LINK_ERROR);
+      } else {
+        setErrorMsg("Nothing to import from that share.");
+      }
+    })();
+  }, [
+    deviceId,
+    handleCapture,
+    profile,
+    profileReady,
+    shareRequested,
+    sharedRecord,
+  ]);
 
   const activeCity = profile?.city ?? "Dubai";
   const integrationWarnings =
@@ -328,7 +518,18 @@ export function App() {
           <CaptureScreen
             city={activeCity}
             gpsState={gpsState}
+            installHint={
+              isStandalone
+                ? null
+                : installPromptEvent
+                  ? "prompt"
+                  : showIosInstallHint
+                    ? "ios"
+                    : null
+            }
             onRequestGps={requestGps}
+            onInstall={handleInstall}
+            onDismissInstallHint={dismissInstallHint}
             onError={(msg) => setErrorMsg(msg)}
             savedCount={savedItems.length}
             latestSavedThumb={savedItems[0]?.thumbnailUrl}
@@ -445,6 +646,14 @@ export function App() {
           <TasteScreen
             profile={profile}
             integrationStatus={integrationStatus}
+            isStandalone={isStandalone}
+            platform={
+              isIosDevice()
+                ? "ios"
+                : /Android/i.test(navigator.userAgent)
+                  ? "android"
+                  : "other"
+            }
             onBack={() => navigateTo("capture")}
             onUpdate={async (patch) => {
               try {

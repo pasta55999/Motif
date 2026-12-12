@@ -18,9 +18,15 @@ npm run dev
 
 `LLM_API_KEY` is a Gemini API key. Keep both API keys in Convex environment variables, not in client code.
 
+## Installable PWA
+
+On Android, open motif in Chrome and choose **Install app** (or **Add to Home screen**). Once installed, Android can share an image to motif from another app; links alone are not resolved and require a screenshot instead. On iPhone, use Safari's **Share → Add to Home Screen**; iOS does not support motif's share target.
+
+Real phones need to open motif over HTTPS for installation and service-worker features. Nearby saved places are checked when motif is open; background location alerts are not available on the web.
+
 ## Limitations
 
-- This web app has no native share-sheet integration or background location access.
+- iPhone share-to-motif and background location alerts are not available on the web.
 - Travel time is a straight-line distance converted to an approximate estimate at ~30 km/h.
 - Prices are shown only when a creator states them.
 - Some Instagram and TikTok embeds may refuse iframing.

@@ -40,6 +40,16 @@ body,
   overflow: hidden;
 }
 
+html,
+body,
+#root {
+  height: 100dvh;
+}
+
+body {
+  overscroll-behavior: none;
+}
+
 button {
   font-family: inherit;
   border: none;
@@ -64,6 +74,11 @@ button:disabled {
   background: radial-gradient(circle at 50% 20%, #1c1916 0%, #090807 72%);
 }
 
+.motif-shell,
+.motif-frame {
+  height: 100dvh;
+}
+
 .motif-frame {
   position: relative;
   width: 100%;
@@ -77,6 +92,10 @@ button:disabled {
 }
 
 @media (min-width: 640px) {
+  .motif-shell {
+    height: 100%;
+  }
+
   .motif-frame {
     height: min(880px, 94vh);
     border-radius: 32px;

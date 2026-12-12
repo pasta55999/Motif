@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { buildDirectionsUrl } from "../lib/device";
+import { tap } from "../lib/haptics";
 import type { Id } from "../../convex/_generated/dataModel";
 
 export interface DiscoveryItem {
@@ -299,6 +300,7 @@ export function DiscoveryScreen({
 
   const handleSave = async () => {
     if (!current) return;
+    tap();
     if (currentIsSaved) {
       flashToast("Already in Saved");
       return;
@@ -319,6 +321,7 @@ export function DiscoveryScreen({
       latitude: current.latitude,
       longitude: current.longitude,
     });
+    tap();
     window.open(url, "_blank", "noopener,noreferrer");
     if (await safeAction(current._id, "went")) flashToast("Opened in Google Maps");
   };
@@ -344,8 +347,10 @@ export function DiscoveryScreen({
     pointerStartX.current = null;
     setDragX(0);
     if (delta < -90) {
+      tap();
       void handleSteer("closer_cheaper");
     } else if (delta > 90) {
+      tap();
       void handleSteer("more_adventurous");
     }
   };

@@ -21,3 +21,14 @@ createRoot(document.getElementById("root")!).render(
     </ConvexProvider>
   </StrictMode>
 );
+
+if ("serviceWorker" in navigator) {
+  const registerServiceWorker = () => {
+    void navigator.serviceWorker.register("/sw.js").catch(() => {});
+  };
+  if (document.readyState === "complete") {
+    registerServiceWorker();
+  } else {
+    window.addEventListener("load", registerServiceWorker, { once: true });
+  }
+}

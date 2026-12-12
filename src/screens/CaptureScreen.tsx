@@ -14,6 +14,7 @@ import {
   type PreparedImage,
 } from "../lib/image";
 import { getGpsStatusMessage, type GpsState } from "../lib/device";
+import { tap } from "../lib/haptics";
 
 interface CaptureScreenProps {
   city: string;
@@ -22,6 +23,9 @@ interface CaptureScreenProps {
   onError: (msg: string) => void;
   savedCount: number;
   latestSavedThumb?: string;
+  installHint: "prompt" | "ios" | null;
+  onInstall: () => void;
+  onDismissInstallHint: () => void;
   onCapture: (img: PreparedImage, mode: "shutter" | "screenshot") => void;
   onOpenSaved: () => void;
   onOpenTaste: () => void;
@@ -39,6 +43,9 @@ export function CaptureScreen({
   onError,
   savedCount,
   latestSavedThumb,
+  installHint,
+  onInstall,
+  onDismissInstallHint,
   onCapture,
   onOpenSaved,
   onOpenTaste,
@@ -139,6 +146,7 @@ export function CaptureScreen({
   }, [onCapture, onError]);
 
   const handleShutter = () => {
+    tap();
     if (cameraState !== "ready" || !videoRef.current) {
       galleryInputRef.current?.click();
       return;
@@ -546,6 +554,44 @@ export function CaptureScreen({
         >
           Photos go to Gemini + Oriane for matching and aren&apos;t kept unless you save them.
         </p>
+
+        {installHint && (
+          <div
+            className="glass-pill"
+            style={{
+              maxWidth: 340,
+              padding: "8px 11px",
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              gap: 9,
+              color: "rgba(247,243,236,0.78)",
+              fontSize: 11,
+              lineHeight: 1.3,
+            }}
+          >
+            <Sparkles size={13} color="#C96A4B" style={{ flexShrink: 0 }} />
+            {installHint === "prompt" ? (
+              <button
+                onClick={onInstall}
+                style={{ flex: 1, textAlign: "left", fontSize: 11 }}
+              >
+                Install motif
+              </button>
+            ) : (
+              <span style={{ flex: 1 }}>
+                Add motif to your Home Screen: tap Share, then Add to Home Screen.
+              </span>
+            )}
+            <button
+              onClick={onDismissInstallHint}
+              aria-label="Dismiss install hint"
+              style={{ padding: "0 2px", fontSize: 15, lineHeight: 1 }}
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {/* Main 3-control dock: Gallery/Screenshot | Shutter | Saved */}
         <div

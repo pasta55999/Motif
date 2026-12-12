@@ -35,6 +35,8 @@ interface TasteScreenProps {
     orianeConnected: boolean;
     orianeError?: string;
   } | null;
+  isStandalone: boolean;
+  platform: "android" | "ios" | "other";
   onBack: () => void;
   onUpdate: (patch: {
     city?: string;
@@ -50,6 +52,8 @@ interface TasteScreenProps {
 export function TasteScreen({
   profile,
   integrationStatus,
+  isStandalone,
+  platform,
   onBack,
   onUpdate,
   onReset,
@@ -428,6 +432,43 @@ export function TasteScreen({
           >
             Photos go to Gemini + Oriane for matching and aren&apos;t kept unless you save them.
           </p>
+        </section>
+
+        <section
+          style={{
+            padding: 14,
+            borderRadius: 16,
+            border: "1px solid rgba(24,22,19,0.1)",
+            fontSize: 12.5,
+            display: "flex",
+            flexDirection: "column",
+            gap: 9,
+            color: "rgba(24,22,19,0.72)",
+          }}
+        >
+          <div style={{ fontWeight: 600, color: "#181613" }}>On this device</div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+            <span>Installed (standalone)</span>
+            <strong>{isStandalone ? "Yes" : "No"}</strong>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+            <span>Share-to-motif</span>
+            <strong style={{ textAlign: "right" }}>
+              {platform === "ios"
+                ? "Not supported on iPhone"
+                : platform === "android"
+                  ? isStandalone
+                    ? "Available"
+                    : "Install motif first"
+                  : "Android installed only"}
+            </strong>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <strong>Background nearby alerts</strong>
+            <span>
+              Not available on the web — motif checks nearby saved places when you open it.
+            </span>
+          </div>
         </section>
       </div>
     </div>
