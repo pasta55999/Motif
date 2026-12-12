@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>motif — interactive preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg-dark:#0e0d0c;--bg-dark-elevated:#181614;--bg-light:#f6f2eb;--bg-light-card:#ece5da;
+  --ink-light:#f7f3ec;--ink-light-muted:rgba(247,243,236,.68);--ink-light-subtle:rgba(247,243,236,.44);
+  --ink-dark:#181613;--ink-dark-muted:rgba(24,22,19,.62);--accent:#c96a4b;--accent-hover:#d87859;--sage:#7f9480;
+  --hairline-dark:rgba(247,243,236,.13);--hairline-light:rgba(24,22,19,.1);
+  --serif:"Instrument Serif",Georgia,serif;--sans:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg-dark);color:var(--ink-light);font-family:var(--sans);overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block}
+.serif{font-family:var(--serif);font-weight:400}
+.glass{background:rgba(24,22,19,.46);border:1px solid rgba(247,243,236,.14);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;overflow:hidden}
+.screen.on{display:flex}
+.fade{animation:fadeUp .45s ease both}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.bgimg{position:absolute;inset:0;background-size:cover;background-position:center;transition:opacity .4s}
+.toast{position:absolute;top:104px;left:50%;transform:translateX(-50%);z-index:60;padding:8px 16px;border-radius:999px;background:rgba(24,22,19,.92);border:1px solid rgba(201,106,75,.45);font-size:12.5px;white-space:nowrap;display:none}
+.toast.on{display:block;animation:fadeUp .3s ease both}
+
+/* capture */
+#capture .bgimg{filter:saturate(1.05)}
+#capture .shade{position:absolute;inset:0;background:linear-gradient(to bottom,rgba(14,13,12,.55) 0%,rgba(14,13,12,0) 22%,rgba(14,13,12,0) 55%,rgba(14,13,12,.9) 100%)}
+.hdr{position:relative;z-index:10;display:flex;align-items:center;justify-content:space-between;padding:54px 20px 16px}
+.brand{display:flex;align-items:center;gap:10px}
+.brand .serif{font-size:28px;letter-spacing:.01em}
+.pill{padding:5px 11px;border-radius:999px;font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:5px;color:rgba(247,243,236,.9)}
+.round{width:40px;height:40px;border-radius:999px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.corners{position:absolute;inset:118px 20px 215px;pointer-events:none;opacity:.6;z-index:5}
+.corners i{position:absolute;width:18px;height:18px;border:0 solid rgba(247,243,236,.75)}
+.corners i:nth-child(1){top:0;left:0;border-top-width:1.5px;border-left-width:1.5px}
+.corners i:nth-child(2){top:0;right:0;border-top-width:1.5px;border-right-width:1.5px}
+.corners i:nth-child(3){bottom:0;left:0;border-bottom-width:1.5px;border-left-width:1.5px}
+.corners i:nth-child(4){bottom:0;right:0;border-bottom-width:1.5px;border-right-width:1.5px}
+.live{position:absolute;top:126px;left:50%;transform:translateX(-50%);z-index:6;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:rgba(247,243,236,.8);display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px}
+.live b{width:6px;height:6px;border-radius:999px;background:var(--accent);animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+.capfoot{position:absolute;left:0;right:0;bottom:0;z-index:10;padding:0 20px 18px;display:flex;flex-direction:column;align-items:center;gap:13px}
+.bar2{display:flex;gap:10px;justify-content:center}
+.pill2{padding:11px 15px;border-radius:999px;display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500}
+.tag{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(247,243,236,.78)}
+.scenes{display:flex;gap:10px}
+.scene{width:54px;height:54px;border-radius:14px;background-size:cover;background-position:center;border:2px solid rgba(247,243,236,.18);transition:transform .15s,border-color .15s;position:relative}
+.scene.on{border-color:var(--ink-light);transform:translateY(-3px)}
+.scenehint{font-size:11px;color:var(--ink-light-subtle)}
+.bar{width:100%;display:flex;align-items:center;justify-content:space-between;margin-top:4px}
+.sq{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.shutter{width:78px;height:78px;border-radius:999px;border:3px solid rgba(247,243,236,.85);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(201,106,75,.18)}
+.shutter span{width:62px;height:62px;border-radius:999px;background:var(--ink-light);display:flex;align-items:center;justify-content:center;color:#141210;transition:transform .12s}
+.shutter:active span{transform:scale(.92)}
+.flash{position:absolute;inset:0;background:var(--ink-light);opacity:0;pointer-events:none;z-index:50}
+.flash.go{animation:flash .35s ease}
+@keyframes flash{0%{opacity:.75}100%{opacity:0}}
+.pulse{animation:ring 1.8s ease-out infinite}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(201,106,75,.55)}100%{box-shadow:0 0 0 18px rgba(201,106,75,0)}}
+
+/* sheet */
+.sheet{position:absolute;inset:0;z-index:70;background:rgba(14,13,12,.6);display:none;align-items:flex-end}
+.sheet.on{display:flex}
+.sheet .card{width:100%;background:var(--bg-dark-elevated);border-top:1px solid var(--hairline-dark);border-radius:26px 26px 0 0;padding:18px 20px 34px;animation:fadeUp .3s ease both}
+.grab{width:38px;height:4px;border-radius:9px;background:rgba(247,243,236,.25);margin:0 auto 14px}
+.igshot{display:flex;gap:12px;align-items:center;padding:10px;border-radius:18px;border:1px solid var(--hairline-dark);background:#0e0d0c;width:100%;text-align:left;margin-top:10px}
+.igshot .th{width:74px;height:92px;border-radius:12px;background-size:cover;background-position:center;flex-shrink:0;position:relative}
+.igshot .th:after{content:"";position:absolute;inset:0;border-radius:12px;background:linear-gradient(to top,rgba(0,0,0,.55),transparent 55%)}
+
+/* processing */
+#processing .bgimg{filter:blur(22px) brightness(.55);transform:scale(1.15)}
+.proc{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 30px;text-align:center}
+.ptile{width:190px;height:240px;border-radius:24px;background-size:cover;background-position:center;position:relative;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55);border:1px solid rgba(247,243,236,.16)}
+.scan{position:absolute;left:0;right:0;height:60px;background:linear-gradient(to bottom,transparent,rgba(201,106,75,.45),transparent);animation:scan 1.8s ease-in-out infinite}
+@keyframes scan{0%{top:-60px}100%{top:240px}}
+.palette{display:flex;gap:6px;margin-top:20px;min-height:12px}
+.palette i{width:12px;height:12px;border-radius:999px;animation:fadeUp .4s ease both}
+.mood{font-size:30px;line-height:1.1;margin-top:12px;min-height:33px}
+.steps{margin-top:18px;display:flex;flex-direction:column;gap:9px;align-items:flex-start}
+.steps div{display:flex;gap:9px;align-items:center;font-size:13px;color:var(--ink-light-subtle);transition:color .3s}
+.steps div.on{color:var(--ink-light)}
+.steps div i{width:7px;height:7px;border-radius:999px;background:rgba(247,243,236,.25)}
+.steps div.on i{background:var(--accent)}
+.steps div.done i{background:var(--sage)}
+.elapsed{margin-top:18px;font-size:11px;color:var(--ink-light-subtle)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px;min-height:24px}
+.tags span{font-size:11px;padding:4px 9px;border-radius:999px;border:1px solid var(--hairline-dark);color:var(--ink-light-muted);animation:fadeUp .4s ease both}
+
+/* discovery */
+#discovery{touch-action:pan-y}
+#discovery .bgimg.kb{animation:kb 9s ease-in-out infinite alternate}
+@keyframes kb{from{transform:scale(1)}to{transform:scale(1.12) translate(-2%,-2%)}}
+.dhdr{position:relative;z-index:15;padding:54px 18px 18px;background:linear-gradient(to bottom,rgba(14,13,12,.78),rgba(14,13,12,0));display:flex;align-items:center;justify-content:space-between;gap:10px}
+.moodpill{padding:7px 14px;border-radius:999px;display:inline-flex;align-items:center;gap:8px;max-width:64%;font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden}
+.moodpill .dots{display:inline-flex;gap:3px}.moodpill .dots i{width:7px;height:7px;border-radius:999px}
+.playbtn{height:40px;padding:0 13px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.playing{position:absolute;top:110px;left:50%;transform:translateX(-50%);z-index:16;font-size:11px;padding:5px 11px;border-radius:999px;display:none;align-items:center;gap:7px}
+.playing.on{display:inline-flex}
+.eq{display:inline-flex;gap:2px;align-items:flex-end;height:10px}.eq i{width:2px;background:var(--accent);animation:eq .9s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.2s}.eq i:nth-child(3){animation-delay:.4s}
+@keyframes eq{0%,100%{height:3px}50%{height:10px}}
+.dcard{position:absolute;left:0;right:0;bottom:0;z-index:15;padding:120px 20px 30px;background:linear-gradient(to top,rgba(14,13,12,.98) 0%,rgba(14,13,12,.92) 50%,rgba(14,13,12,.78) 80%,rgba(14,13,12,0) 100%);display:flex;flex-direction:column;gap:12px;transition:transform .2s}
+.src{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:rgba(247,243,236,.72)}
+.src .l{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap}
+.src .dot{width:6px;height:6px;border-radius:999px;flex-shrink:0}
+.src a{color:rgba(247,243,236,.92);text-decoration:none;display:inline-flex;gap:3px;align-items:center;overflow:hidden;text-overflow:ellipsis}
+.venue{font-size:38px;line-height:1.03;margin:0 0 6px}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;color:rgba(247,243,236,.76)}
+.meta span{display:inline-flex;align-items:center;gap:4px}
+.insight{font-size:13.5px;line-height:1.5;color:rgba(247,243,236,.86);border-left:2px solid var(--accent);padding-left:11px}
+.insight small{display:block;margin-top:4px;font-size:11px;color:rgba(247,243,236,.5)}
+.actions{display:flex;align-items:center;gap:10px;margin-top:4px}
+.act{width:48px;height:50px;border-radius:999px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.act.saved{border-color:var(--accent)!important;color:var(--accent)}
+.go{flex:1;height:50px;border-radius:999px;background:var(--accent);color:var(--ink-light);font-size:15px;font-weight:600;letter-spacing:.02em;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 28px rgba(201,106,75,.34)}
+.go:hover{background:var(--accent-hover)}
+.nogo{flex:1;min-height:50px;border-radius:999px;color:rgba(247,243,236,.5);font-size:12px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px}
+.steer{display:flex;justify-content:space-between;gap:8px}
+.steer button{flex:1;padding:9px 6px;border-radius:999px;font-size:11.5px;color:rgba(247,243,236,.78)}
+.swipehint{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);z-index:20;padding:8px 14px;border-radius:999px;font-size:12px;font-weight:600;display:none}
+.empty{position:absolute;inset:0;z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 34px;background:var(--bg-dark)}
+.empty.on{display:flex}
+
+/* light screens */
+.light{background:var(--bg-light);color:var(--ink-dark)}
+.lhdr{display:flex;align-items:center;justify-content:space-between;padding:52px 20px 14px;border-bottom:1px solid var(--hairline-light)}
+.lhdr h1{font-size:30px}
+.lround{width:38px;height:38px;border-radius:999px;border:1px solid var(--hairline-light);display:flex;align-items:center;justify-content:center;color:var(--ink-dark)}
+.blackpill{padding:8px 14px;border-radius:999px;background:var(--ink-dark);color:var(--ink-light);font-size:13px;font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.scroll{flex:1;overflow-y:auto;padding:18px 20px 30px}
+.scroll::-webkit-scrollbar{display:none}
+.banner{background:var(--bg-light-card);border-radius:14px;padding:10px 12px;font-size:12px;color:var(--ink-dark-muted);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.banner b{color:var(--sage);font-weight:600}
+.lempty{text-align:center;padding:70px 6px 0}
+.lempty h2{font-size:32px;margin-bottom:8px}
+.lempty p{font-size:14px;line-height:1.55;color:var(--ink-dark-muted);margin-bottom:22px}
+.sitem{display:flex;gap:14px;padding:12px;border-radius:20px;background:#fff;border:1px solid var(--hairline-light);margin-top:12px;animation:fadeUp .35s ease both}
+.sitem .th{width:84px;height:106px;border-radius:14px;background-size:cover;background-position:center;flex-shrink:0}
+.sitem .serif{font-size:24px;line-height:1.05}
+.sitem .sub{font-size:12px;color:var(--ink-dark-muted);margin-top:3px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--bg-light-card);color:var(--ink-dark-muted);margin-top:7px}
+.badge i{width:6px;height:6px;border-radius:999px}
+.sitem .row{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font-size:11.5px}
+.sitem .row a{color:var(--accent);text-decoration:none;font-weight:600}
+.pdots{display:flex;gap:3px}.pdots i{width:10px;height:10px;border-radius:999px;border:1px solid rgba(0,0,0,.06)}
+.lab{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dark-muted);font-weight:600;margin:20px 0 10px}
+.lab:first-child{margin-top:0}
+.learn{background:var(--bg-light-card);border:1px solid var(--hairline-light);border-radius:18px;padding:14px 16px}
+.learn .stats{display:flex;justify-content:space-between;font-size:13px}
+.learn p{font-size:12.5px;color:var(--ink-dark-muted);line-height:1.45;margin-top:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:8px 15px;border-radius:999px;background:var(--bg-light-card);font-size:13px;font-weight:500;color:var(--ink-dark);text-transform:capitalize}
+.chip.on{background:var(--ink-dark);color:var(--ink-light)}
+.chip.acc.on{background:var(--accent);color:var(--ink-light)}
+.slider{margin-top:16px}
+.slider .t{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}
+.slider .t b{font-weight:700}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.moodbars{display:flex;flex-direction:column;gap:7px}
+.moodbars div{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-dark-muted)}
+.moodbars div span:first-child{width:86px;text-transform:capitalize}
+.moodbars .trk{flex:1;height:6px;border-radius:9px;background:var(--bg-light-card);overflow:hidden}
+.moodbars .trk i{display:block;height:100%;background:var(--accent);border-radius:9px;transition:width .6s}
+.muted{font-size:12.5px;color:var(--ink-dark-muted)}
+
+/* dock */
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:65;display:grid;grid-template-columns:1fr 1fr 1.05fr 1fr;align-items:center;gap:4px;padding:7px 12px 18px;color:rgba(247,243,236,.64);background:rgba(18,17,15,.94);border-top:1px solid rgba(247,243,236,.1);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+.dock.off{display:none}
+.ditem{position:relative;height:48px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;font-size:10px;color:inherit}
+.ditem.on{color:var(--ink-light)}.ditem.on svg{color:var(--accent)}
+.dbadge{position:absolute;top:2px;left:56%;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:#fff;font-size:9px;font-weight:700;display:none;align-items:center;justify-content:center}
+.dcap{justify-self:center;width:46px;height:46px;border:2px solid rgba(247,243,236,.92);border-radius:50%;display:flex;align-items:center;justify-content:center;color:#181613;background:var(--ink-light);box-shadow:0 4px 18px rgba(201,106,75,.24);transition:transform .15s}
+.dcap:active{transform:scale(.94)}
+.dcap.on{background:#e6d8c8;animation:ring 1.8s ease-out infinite}
+.screen.withdock{bottom:73px}
+
+/* home */
+#home{background:var(--bg-dark)}
+.hscroll{flex:1;overflow-y:auto;padding:52px 18px 96px}
+.hscroll::-webkit-scrollbar,.moods::-webkit-scrollbar,.carousel::-webkit-scrollbar,.nstrip::-webkit-scrollbar,.bscroll::-webkit-scrollbar{display:none}
+.hhead{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:18px}
+.heye{font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgba(247,243,236,.48);margin-bottom:4px}
+.hgreet{font-size:36px;line-height:.98}
+.hpills{display:flex;gap:6px;flex-shrink:0}
+.hpill{min-height:32px;padding:0 10px;border:1px solid rgba(247,243,236,.14);border-radius:999px;display:inline-flex;align-items:center;gap:5px;color:rgba(247,243,236,.9);background:rgba(247,243,236,.06);font-size:10.5px;white-space:nowrap}
+.hpill.gps{padding:0 8px;color:rgba(247,243,236,.7)}
+.hpill.gps.is-on{color:#b9cfb8;border-color:rgba(127,148,128,.38)}
+.blendcard{width:100%;min-height:66px;margin:0 0 16px;padding:11px 14px;display:flex;align-items:center;gap:12px;border:1px solid rgba(201,106,75,.36);border-radius:18px;text-align:left;background:radial-gradient(circle at 12% 12%,rgba(201,106,75,.26),transparent 44%),linear-gradient(110deg,rgba(56,39,32,.9),rgba(30,27,24,.96))}
+.bav{display:flex;align-items:center;padding-left:3px}
+.bav i{width:28px;height:28px;margin-left:-4px;display:grid;place-items:center;border:2px solid #2a2420;border-radius:50%;font-size:11px;font-style:normal;background:var(--accent)}
+.bav i:nth-child(2){background:#718574}.bav i:nth-child(3){background:#756954}
+.bcopy{flex:1;min-width:0;display:grid;gap:3px}
+.bcopy span{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:rgba(247,243,236,.58)}
+.bcopy strong{font-family:var(--serif);font-size:19px;font-weight:400}
+.moods{display:flex;gap:8px;overflow-x:auto;margin:0 -18px 20px;padding:0 18px 2px}
+.mchip{flex:0 0 auto;min-height:33px;padding:0 13px;border:1px solid rgba(247,243,236,.13);border-radius:999px;color:rgba(247,243,236,.76);background:rgba(247,243,236,.045);font-size:11px;transition:all .18s}
+.mchip.on{color:#fff7ef;border-color:rgba(201,106,75,.76);background:rgba(201,106,75,.24)}
+.shead{min-height:36px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.shead h2{font-size:25px;line-height:1}
+.shead p{margin-top:5px;font-size:10px;color:rgba(247,243,236,.47)}
+.shead p.cold{color:#d7a18c}
+.refr{font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:rgba(247,243,236,.5);display:none}
+.refr.on{display:block}
+.carwrap{position:relative;overflow:hidden;margin-right:-18px}
+.carousel{position:relative;display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 18px 3px 0}
+.rcard{position:relative;isolation:isolate;flex:0 0 78%;height:370px;overflow:hidden;border:1px solid rgba(247,243,236,.11);border-radius:22px;scroll-snap-align:start;text-align:left;background:linear-gradient(145deg,#2b241e,#141210 70%);transition:border-color .2s}
+.rcard.on{border-color:rgba(201,106,75,.58)}
+.rcard .im{position:absolute;inset:-2%;z-index:-2;background-size:cover;background-position:center;opacity:.86;animation:kb 12s ease-in-out infinite alternate}
+.rcard .gr{position:absolute;inset:0;z-index:-1;background:linear-gradient(to bottom,rgba(14,13,12,.25) 0%,transparent 30%,rgba(14,13,12,.22) 46%,rgba(14,13,12,.93) 100%)}
+.reason{position:absolute;top:14px;left:13px;max-width:calc(100% - 26px);padding:7px 10px;border:1px solid rgba(247,243,236,.16);border-radius:999px;display:inline-flex;align-items:center;gap:6px;overflow:hidden;background:rgba(14,13,12,.58);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:9.5px;white-space:nowrap;text-overflow:ellipsis}
+.reason svg{color:#d98b70;flex-shrink:0}
+.rcopy{position:absolute;left:16px;right:16px;bottom:17px;display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.rsrc{font-size:10px;color:rgba(247,243,236,.76)}
+.rven{font-size:33px;line-height:.98}
+.rarea{font-size:11px;color:rgba(247,243,236,.72)}
+.rbadges{display:flex;flex-wrap:wrap;gap:6px}
+.rbadge{padding:6px 9px;border:1px solid rgba(247,243,236,.15);border-radius:999px;background:rgba(14,13,12,.42);font-size:9.5px;white-space:nowrap}
+.hempty{flex:1;min-height:220px;margin-right:18px;padding:24px;border:1px dashed rgba(247,243,236,.16);border-radius:22px;display:flex;flex-direction:column;justify-content:center;gap:6px;text-align:center;font-size:12px;color:rgba(247,243,236,.6)}
+.hempty strong{font-family:var(--serif);font-weight:400;font-size:22px;color:var(--ink-light)}
+.shimmer{position:absolute;inset:0;z-index:5;pointer-events:none;background:linear-gradient(105deg,transparent 32%,rgba(247,243,236,.12) 48%,transparent 64%);background-size:220% 100%;animation:shim 1.1s linear infinite;display:none}
+.shimmer.on{display:block}
+@keyframes shim{from{background-position:100% 0}to{background-position:-100% 0}}
+.mapsec{margin-top:24px}
+.shead>svg{color:rgba(247,243,236,.53)}
+.mappanel{position:relative;height:225px;overflow:hidden;border:1px solid rgba(247,243,236,.13);border-radius:22px;background:#151411}
+.mapart{position:absolute;inset:0;width:100%;height:100%}
+.pin{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #f7f3ec;transition:transform .2s,box-shadow .2s}
+.pin.rec{background:var(--accent);box-shadow:0 0 0 4px rgba(201,106,75,.18)}
+.pin.rec.approx{border-style:dashed}
+.pin.rec.on{transform:scale(1.3);box-shadow:0 0 0 7px rgba(201,106,75,.3);z-index:2}
+.pin.sav{background:var(--sage);box-shadow:0 0 0 4px rgba(127,148,128,.2);pointer-events:none}
+.pin.me{width:18px;height:18px;margin:-9px 0 0 -9px;background:#4f9be8;box-shadow:0 0 0 6px rgba(79,155,232,.22);pointer-events:none}
+.maplabel{position:absolute;z-index:3;transform:translate(-50%,calc(-100% - 14px));padding:5px 9px;border-radius:10px;background:rgba(24,22,19,.95);border:1px solid var(--hairline-dark);font-family:var(--serif);font-size:14px;white-space:nowrap;pointer-events:none;animation:fadeUp .25s ease both}
+.mapattr{position:absolute;right:7px;bottom:5px;font-size:8px;color:rgba(247,243,236,.38)}
+.legend{display:flex;flex-wrap:wrap;gap:9px 13px;padding:10px 2px 0;font-size:9px;color:rgba(247,243,236,.52)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.nearby{margin-top:22px}
+.nstrip{display:flex;gap:8px;overflow-x:auto;margin:0 -18px;padding:0 18px 2px}
+.ncard{flex:0 0 auto;max-width:220px;padding:10px 13px;border:1px solid rgba(127,148,128,.35);border-radius:15px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:rgba(127,148,128,.1);text-align:left}
+.ncard b{font-family:var(--serif);font-weight:400;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ncard span{font-size:9px;color:rgba(247,243,236,.58)}
+
+/* voice */
+.voice{position:absolute;right:16px;bottom:16px;z-index:40}
+.orb{width:54px;height:54px;border-radius:999px;display:grid;place-items:center;color:#f7f3ec;background:radial-gradient(circle at 36% 30%,rgba(255,231,204,.32),transparent 42%),linear-gradient(145deg,#c96a4b,#89503d);border:1px solid rgba(247,243,236,.44);box-shadow:0 0 0 6px rgba(201,106,75,.09),0 8px 28px rgba(0,0,0,.42);transition:transform .18s}
+.orb:active{transform:scale(.94)}
+.orb.live{animation:vpulse 1.7s ease-in-out infinite}
+@keyframes vpulse{0%,100%{box-shadow:0 0 0 5px rgba(201,106,75,.11),0 8px 28px rgba(0,0,0,.42)}50%{box-shadow:0 0 0 12px rgba(201,106,75,.02),0 8px 34px rgba(201,106,75,.32)}}
+.vpanel{position:absolute;right:0;bottom:66px;width:286px;max-height:320px;overflow:auto;padding:14px 15px;border:1px solid rgba(247,243,236,.17);border-radius:19px;background:rgba(28,25,22,.95);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 14px 44px rgba(0,0,0,.4);display:none}
+.vpanel.on{display:block;animation:fadeUp .3s ease both}
+.vhead{display:flex;align-items:center;justify-content:space-between}
+.vtitle{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(247,243,236,.62)}
+.vclose{width:25px;height:25px;display:grid;place-items:center;border-radius:999px;background:rgba(247,243,236,.08);color:rgba(247,243,236,.68)}
+.vmsg{display:grid;gap:3px;margin-top:10px;font-size:12px;line-height:1.5;animation:fadeUp .3s ease both}
+.vmsg span{font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.vstatus{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:rgba(247,243,236,.72)}
+.vnote{display:block;margin-top:12px;font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:rgba(247,243,236,.4)}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* blend */
+#blend{background:var(--bg-dark)}
+.bscroll{flex:1;overflow-y:auto;padding:52px 18px 28px}
+.bhdr{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.bhdr>div{flex:1;min-width:0}
+.bround{height:36px;min-width:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid rgba(247,243,236,.13);border-radius:999px;background:rgba(247,243,236,.06)}
+.bround.txt{padding:0 12px;font-size:11px}
+.beye{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:rgba(247,243,236,.48);margin-bottom:2px}
+.bhdr h1{font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bmsg{margin-bottom:12px;padding:10px 12px;border:1px solid rgba(113,133,116,.36);border-radius:13px;color:#d9e2d8;background:rgba(45,61,48,.35);font-size:11px;display:none}
+.bmsg.on{display:block;animation:fadeUp .3s ease both}
+.btabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border:1px solid rgba(247,243,236,.08);border-radius:14px;background:rgba(247,243,236,.04)}
+.btabs button{min-height:34px;border-radius:10px;color:rgba(247,243,236,.56);font-size:11px}
+.btabs button.on{color:var(--ink-light);background:rgba(201,106,75,.19);box-shadow:inset 0 0 0 1px rgba(201,106,75,.3)}
+.bpane{display:none;gap:14px;padding-top:14px}
+.bpane.on{display:grid}
+.members{display:flex;gap:7px;flex-wrap:wrap}
+.mem{padding:6px 11px 6px 6px;border-radius:999px;border:1px solid rgba(247,243,236,.13);font-size:11px;display:inline-flex;align-items:center;gap:6px;background:rgba(247,243,236,.04)}
+.mem i{width:19px;height:19px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:9px;font-weight:700}
+.blabel{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:rgba(247,243,236,.56)}
+.linkform{display:flex;gap:7px;margin-top:7px}
+.linkform input{flex:1;min-width:0;padding:11px 12px;border:1px solid rgba(247,243,236,.13);border-radius:13px;background:rgba(0,0,0,.24);color:var(--ink-light);font:inherit;font-size:12px;outline:none}
+.linkform input:focus{border-color:rgba(201,106,75,.7)}
+.bbtn{min-height:40px;padding:0 14px;border:1px solid rgba(201,106,75,.48);border-radius:13px;color:#fff8f1;background:linear-gradient(135deg,#c96a4b,#9f543c);font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.bbtn:disabled{opacity:.48}
+.bihead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bihead h2{font-size:22px}
+.bihead small{display:block;font-size:10px;color:rgba(247,243,236,.47);margin-top:2px}
+.bitems{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.bitem{border:1px solid rgba(247,243,236,.1);border-radius:15px;overflow:hidden;background:rgba(247,243,236,.035);animation:fadeUp .3s ease both}
+.bitem .th{height:74px;background-size:cover;background-position:center}
+.bitem .c{padding:8px 9px;display:grid;gap:2px;font-size:10px;color:rgba(247,243,236,.55)}
+.bitem .c b{font-size:11.5px;color:var(--ink-light);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bst{font-size:9px;color:#b9cfb8}
+.bst.wait{color:#d98b70}
+.bcode{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid rgba(247,243,236,.1);border-radius:13px;font-size:10px;color:rgba(247,243,236,.55)}
+.bcode strong{font-size:13px;letter-spacing:.14em;color:var(--ink-light)}
+.score{min-height:136px;display:grid;align-content:center;justify-items:center;gap:4px;border:1px solid rgba(201,106,75,.3);border-radius:23px;background:radial-gradient(circle at 50% 35%,rgba(201,106,75,.19),transparent 68%),#1b1816}
+.score span,.score small{font-size:10px;color:rgba(247,243,236,.55)}
+.score strong{font-family:var(--serif);font-weight:400;font-size:52px;line-height:1}
+.bh2{font-size:21px}
+.vcloud{display:flex;flex-wrap:wrap;gap:7px}
+.vcloud span{padding:7px 10px;display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(201,106,75,.25);border-radius:999px;color:#f0c4b3;background:rgba(201,106,75,.1);font-size:11px}
+.vcloud small{font-size:9px;color:rgba(247,243,236,.45)}
+.pbar{display:grid;grid-template-columns:86px 1fr 32px;align-items:center;gap:7px;font-size:10px;color:rgba(247,243,236,.65)}
+.pbar+.pbar{margin-top:8px}
+.pbar i{height:5px;border-radius:99px;background:rgba(247,243,236,.1);overflow:hidden}
+.pbar b{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.pbar strong{text-align:right;color:var(--ink-light)}
+.bcols{display:grid;grid-template-columns:1fr 1fr;gap:14px 10px}
+.bcols h3{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:rgba(247,243,236,.5);margin-bottom:6px;font-weight:600}
+.bcols p{display:flex;justify-content:space-between;gap:6px;font-size:10px;color:rgba(247,243,236,.78);margin-bottom:5px}
+.bcols p b{color:#d58a70}
+.tcards{display:grid;gap:8px}
+.tcards div{padding:10px 12px;display:grid;gap:4px;border:1px solid rgba(247,243,236,.1);border-radius:13px;background:rgba(247,243,236,.035)}
+.tcards strong{font-size:11px}.tcards span{font-size:10px;color:rgba(247,243,236,.55)}
+.bsplit{font-size:10px;color:rgba(247,243,236,.4)}
+.stop{display:flex;gap:10px;padding:10px;border:1px solid rgba(247,243,236,.1);border-radius:17px;background:rgba(247,243,236,.035);animation:fadeUp .3s ease both}
+.sidx{width:25px;height:25px;flex:0 0 auto;display:grid;place-items:center;border:2px solid #f7f3ec;border-radius:50%;background:var(--accent);font-size:10px;font-weight:700}
+.stop .th{width:64px;height:64px;flex:0 0 auto;border-radius:11px;background-size:cover;background-position:center}
+.stop .c{min-width:0;display:grid;gap:3px}
+.stop .c>span,.stop small{font-size:9px;color:rgba(247,243,236,.48)}
+.stop h2{font-size:19px;line-height:1.05}
+.stop p{font-size:10.5px;line-height:1.4;color:rgba(247,243,236,.72)}
+.stop .lk{display:flex;gap:12px;margin-top:3px}
+.stop .lk a{font-size:10px;font-weight:600;color:#d98b70;text-decoration:none;display:inline-flex;align-items:center;gap:3px}
+.bmap{position:relative;height:170px;border-radius:17px;overflow:hidden;border:1px solid rgba(247,243,236,.1);background:#151411}
+.bmap .route{position:absolute;inset:0;width:100%;height:100%}
+.bmk{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;display:grid;place-items:center;border:2px solid #f7f3ec;border-radius:50%;background:var(--accent);font-size:9px;font-weight:700}
+.bnote{font-size:10.5px;line-height:1.45;color:rgba(247,243,236,.55);padding:9px 11px;border-radius:12px;border:1px dashed rgba(247,243,236,.14)}
+.bempty{padding:24px 16px;display:grid;justify-items:center;gap:9px;text-align:center;color:rgba(247,243,236,.7)}
+.bempty h2{font-family:var(--serif);font-weight:400;font-size:24px;color:var(--ink-light)}
+.bempty p{max-width:260px;font-size:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-nav" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 19-9-9 19-2-8-8-2z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3l14 9-14 9V3z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 15.5A2 2 0 0 0 8.5 14.1L2.4 12.5a.5.5 0 0 1 0-1l6.1-1.6a2 2 0 0 0 1.4-1.4l1.6-6.1a.5.5 0 0 1 1 0l1.6 6.1a2 2 0 0 0 1.4 1.4l6.1 1.6a.5.5 0 0 1 0 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 0z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></symbol>
+    <symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3M19 12h3M12 2v3M12 19v3"/><circle cx="12" cy="12" r="7"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4M12 2v13"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="mapart" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice">
+      <rect width="400" height="260" fill="#161512"/>
+      <path d="M0 0H252C214 42 168 72 120 110C80 142 40 176 0 206Z" fill="#0f191d"/>
+      <path d="M252 0C214 42 168 72 120 110C80 142 40 176 0 206" fill="none" stroke="rgba(247,243,236,.14)" stroke-width="1.2"/>
+      <path d="M300 0C292 40 302 72 332 92S390 122 400 140" fill="none" stroke="#0f191d" stroke-width="11"/>
+      <g fill="none" stroke-linecap="round">
+        <path d="M14 260L392 22" stroke="rgba(247,243,236,.1)" stroke-width="5"/>
+        <path d="M70 260L350 70" stroke="rgba(247,243,236,.07)" stroke-width="3"/>
+        <g stroke="rgba(247,243,236,.05)" stroke-width="1.4"><path d="M40 190L120 260M90 150L200 260M150 110L290 260M200 70L360 230M250 40L400 180M120 60L60 150M220 0L130 140M330 120L250 260M380 60L300 200"/></g>
+      </g>
+      <g fill="rgba(247,243,236,.28)" font-family="Plus Jakarta Sans,sans-serif" font-size="7.5" letter-spacing="1.4">
+        <text x="40" y="218">DUBAI MARINA</text><text x="96" y="160">UMM SUQEIM</text><text x="150" y="128">JUMEIRAH</text><text x="214" y="112">DOWNTOWN</text><text x="318" y="58">DEIRA</text><text x="258" y="88">KARAMA</text>
+        <text x="46" y="62" font-style="italic" letter-spacing="2" fill="rgba(247,243,236,.18)">ARABIAN GULF</text>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<div id="toast" class="toast"></div>
+<div id="flash" class="flash"></div>
+
+<!-- HOME -->
+<section id="home" class="screen withdock on">
+  <div class="hscroll" id="hScroll">
+    <header class="hhead">
+      <div><p class="heye">motif · your city, your feeling</p><h1 class="serif hgreet" id="hGreet">Good evening</h1></div>
+      <div class="hpills">
+        <button class="hpill" id="hCityBtn" aria-label="Choose city"><svg width="12" height="12" style="color:var(--accent)"><use href="#i-pin"/></svg><span id="hCity">Dubai</span></button>
+        <button class="hpill gps" id="hGps" aria-label="Use current location"><svg width="12" height="12" id="hGpsIc"><use href="#i-locate"/></svg><span id="hGpsLbl">GPS off</span></button>
+      </div>
+    </header>
+    <button class="blendcard" data-go="blend">
+      <span class="bav"><i>Y</i><i>S</i><i>O</i></span>
+      <span class="bcopy"><span>Find the overlap</span><strong>Blend with friends</strong></span>
+      <svg width="16" height="16" style="color:rgba(247,243,236,.6)"><use href="#i-up"/></svg>
+    </button>
+    <div class="moods" id="hMoods" aria-label="Mood steering"></div>
+    <div class="shead"><div><h2 class="serif">For you</h2><p id="hSub"></p></div><span class="refr" id="hRefr">Refreshing</span></div>
+    <div class="carwrap"><div class="carousel" id="hCar"></div><div class="shimmer" id="hShim"></div></div>
+    <section class="mapsec">
+      <div class="shead"><div><h2 class="serif">Around you</h2><p id="hMapNote">Turn on location for distances</p></div><svg width="18" height="18"><use href="#i-compass"/></svg></div>
+      <div class="mappanel"><svg class="mapart"><use href="#mapart"/></svg><div id="hPins"></div><span class="mapattr">Sample map</span></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>For you</span><span><i style="background:var(--sage)"></i>Saved</span><span><i style="background:#4f9be8"></i>You</span><span>Dashed pin · approximate area</span></div>
+    </section>
+    <section class="nearby" id="hNear"></section>
+  </div>
+  <div class="voice">
+    <div class="vpanel" id="vPanel" aria-live="polite">
+      <div class="vhead"><span class="vtitle">motif voice</span><button class="vclose" id="vClose" aria-label="End voice"><svg width="13" height="13"><use href="#i-x"/></svg></button></div>
+      <div id="vBody"></div>
+      <span class="vnote">Sample conversation · the app uses an ElevenLabs voice agent</span>
+    </div>
+    <button class="orb" id="orb" aria-label="Talk to motif"><svg width="22" height="22"><use href="#i-mic"/></svg></button>
+  </div>
+</section>
+
+<!-- CAPTURE -->
+<section id="capture" class="screen withdock">
+  <div id="capBg" class="bgimg"></div>
+  <div class="shade"></div>
+  <header class="hdr">
+    <div class="brand">
+      <button class="round glass" data-go="home" aria-label="Back to Home" style="width:36px;height:36px"><svg width="16" height="16"><use href="#i-back"/></svg></button>
+      <span class="serif">motif</span>
+      <span class="pill glass"><svg width="12" height="12" style="color:var(--accent)"><use href="#i-pin"/></svg><span id="cityLbl">Dubai</span></span>
+    </div>
+  </header>
+  <div class="live glass"><b></b>Viewfinder</div>
+  <div class="corners"><i></i><i></i><i></i><i></i></div>
+  <div class="capfoot">
+    <span class="tag">Find the feeling. Find the place.</span>
+    <div class="scenes" id="scenes"></div>
+    <span class="scenehint">Tap a scene, then the camera button below</span>
+    <div class="bar2">
+      <button class="pill2 glass" id="uploadBtn"><svg width="16" height="16"><use href="#i-image"/></svg>Upload photo</button>
+      <button class="pill2 glass" id="importBtn"><svg width="16" height="16"><use href="#i-spark"/></svg>Import screenshot</button>
+    </div>
+  </div>
+  <div class="sheet" id="sheet">
+    <div class="card">
+      <div class="grab"></div>
+      <div class="serif" style="font-size:26px">Screenshot-as-Intent</div>
+      <p style="font-size:13px;color:var(--ink-light-muted);margin-top:4px;line-height:1.5">Drop in a saved Instagram or TikTok screenshot. motif reads the scene and finds the place — or the closest match.</p>
+      <button class="igshot" id="useShot">
+        <div class="th" style="background-image:url(../assets/img/golden-dinner.jpg)"></div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:11px;color:var(--ink-light-subtle)">Screenshot · Instagram · saved 3 weeks ago</div>
+          <div style="font-size:13.5px;margin-top:4px;line-height:1.35">“the most romantic dinner spot in dubai?? save for date night”</div>
+          <div style="font-size:11.5px;color:var(--accent);margin-top:6px;font-weight:600">Use this screenshot →</div>
+        </div>
+      </button>
+      <button id="closeSheet" style="width:100%;margin-top:14px;padding:12px;border-radius:999px;font-size:13px;color:var(--ink-light-muted)" class="glass">Cancel</button>
+    </div>
+  </div>
+</section>
+
+<!-- PROCESSING -->
+<section id="processing" class="screen">
+  <div id="procBg" class="bgimg"></div>
+  <div class="proc">
+    <div class="ptile" id="procTile"><div class="scan"></div></div>
+    <div class="palette" id="procPal"></div>
+    <div class="mood serif" id="procMood"></div>
+    <div class="tags" id="procTags"></div>
+    <div class="steps" id="procSteps"></div>
+    <div class="elapsed" id="procElapsed">0s</div>
+  </div>
+</section>
+
+<!-- DISCOVERY -->
+<section id="discovery" class="screen">
+  <div id="discBg" class="bgimg kb"></div>
+  <header class="dhdr">
+    <button class="round glass" id="dBack" aria-label="Back to previous screen"><svg width="18" height="18"><use href="#i-back"/></svg></button>
+    <div class="moodpill glass"><span class="dots" id="dDots"></span><span id="dMood" style="overflow:hidden;text-overflow:ellipsis"></span></div>
+    <button class="playbtn glass" id="playBtn" aria-label="Play creator video"><svg width="14" height="14"><use href="#i-play"/></svg><span>Play</span></button>
+  </header>
+  <div class="playing glass" id="playing"><span class="eq"><i></i><i></i><i></i></span><span id="playingLbl">Creator video</span></div>
+  <div class="swipehint glass" id="swipeHint"></div>
+  <section class="dcard" id="dcard">
+    <div class="src">
+      <span class="l"><span class="dot" id="dDot"></span><span id="dVer"></span><span>·</span><a href="#" id="dHandle" onclick="return false"></a></span>
+      <span id="dMore" style="flex-shrink:0"></span>
+    </div>
+    <div>
+      <h1 class="venue serif" id="dVenue"></h1>
+      <div class="meta" id="dMeta"></div>
+    </div>
+    <p class="insight" id="dInsight"></p>
+    <div class="actions">
+      <button class="act glass" id="btnNo" aria-label="Not interested" title="Not for me"><svg width="19" height="19"><use href="#i-x"/></svg></button>
+      <span id="goSlot" style="flex:1;display:flex"></span>
+      <button class="act glass" id="btnSave" aria-label="Save place" title="Save for later"><svg width="18" height="18"><use href="#i-bookmark"/></svg></button>
+    </div>
+    <div class="steer">
+      <button class="glass" id="steerClose">← Closer & lighter spend</button>
+      <button class="glass" id="steerAdv">More adventurous →</button>
+    </div>
+  </section>
+  <div class="empty" id="dEmpty">
+    <div class="serif" style="font-size:34px;line-height:1.08">You've seen every match</div>
+    <p style="font-size:14px;line-height:1.55;color:var(--ink-light-muted);margin:10px 0 22px">Your feedback updated your taste graph. Capture a new mood or revisit your saved collection.</p>
+    <div style="display:flex;gap:10px">
+      <button data-go="capture" style="padding:12px 20px;border-radius:999px;background:var(--ink-light);color:#141210;font-size:13px;font-weight:600">New capture</button>
+      <button data-go="saved" class="glass" style="padding:12px 20px;border-radius:999px;font-size:13px">Saved</button>
+    </div>
+  </div>
+</section>
+
+<!-- SAVED -->
+<section id="saved" class="screen light withdock">
+  <header class="lhdr">
+    <button class="lround" data-go="home" aria-label="Back to Home"><svg width="17" height="17"><use href="#i-back"/></svg></button>
+    <h1 class="serif">Saved</h1>
+    <button class="blackpill" id="savedImport"><svg width="14" height="14"><use href="#i-spark"/></svg>Import</button>
+  </header>
+  <div class="scroll" id="savedList"></div>
+</section>
+
+<!-- TASTE -->
+<section id="taste" class="screen light withdock">
+  <header class="lhdr">
+    <button class="lround" data-go="home" aria-label="Back to Home"><svg width="17" height="17"><use href="#i-back"/></svg></button>
+    <h1 class="serif">Taste Graph</h1>
+    <button class="lround" id="resetBtn" title="Reset learned weights"><svg width="16" height="16"><use href="#i-reset"/></svg></button>
+  </header>
+  <div class="scroll">
+    <div class="lab">What motif has learned</div>
+    <div class="learn">
+      <div class="stats"><span>Captures: <b id="stC">0</b></span><span>Saved: <b id="stS">0</b></span><span>Visited: <b id="stV">0</b></span></div>
+      <p id="learnTxt">Capture a mood or swipe on a recommendation — your taste graph updates automatically without forms.</p>
+      <div class="moodbars" id="moodBars" style="margin-top:12px"></div>
+    </div>
+    <div class="lab">Active city</div>
+    <div class="chips" id="cities"></div>
+    <div class="lab">Who you're with</div>
+    <div class="chips" id="comps"></div>
+    <div class="slider"><div class="t"><span>Comfort budget</span><b id="vBud">AED 200</b></div><input type="range" id="rBud" min="50" max="1000" step="25" value="200"></div>
+    <div class="slider"><div class="t"><span>Max distance</span><b id="vDist">15 km</b></div><input type="range" id="rDist" min="2" max="60" step="1" value="15"></div>
+    <div class="slider"><div class="t"><span>Adventurousness</span><b id="vAdv">45%</b></div><input type="range" id="rAdv" min="0" max="100" step="1" value="45"></div>
+    <div class="learn" style="margin-top:22px;background:#fff">
+      <div style="font-weight:600;font-size:13.5px">Live stack status</div>
+      <div class="muted" style="display:flex;gap:7px;align-items:center;margin-top:8px"><svg width="14" height="14" style="color:var(--sage)"><use href="#i-check"/></svg>Taste Graph · stored in Convex</div>
+      <div class="muted" style="display:flex;gap:7px;align-items:center;margin-top:6px"><svg width="14" height="14" style="color:var(--sage)"><use href="#i-check"/></svg>Atmosphere Vision Engine · Gemini</div>
+      <div class="muted" style="display:flex;gap:7px;align-items:center;margin-top:6px"><svg width="14" height="14" style="color:var(--sage)"><use href="#i-check"/></svg>Visual Video Search · Oriane</div>
+      <p class="muted" style="margin-top:8px;font-size:11px">This preview runs on sample data. Photos go to Gemini + Oriane in the live app and aren't kept unless you save them.</p>
+    </div>
+  </div>
+</section>
+
+<!-- BLEND -->
+<section id="blend" class="screen">
+  <div class="bscroll" id="bScroll">
+    <header class="bhdr">
+      <button class="bround" data-go="home" aria-label="Back to Home"><svg width="17" height="17"><use href="#i-back"/></svg></button>
+      <div><p class="beye">Blend · 3 members</p><h1 class="serif">A night worth remembering</h1></div>
+      <button class="bround txt" data-act="share"><svg width="14" height="14"><use href="#i-share"/></svg>Share</button>
+    </header>
+    <div class="bmsg" id="bMsg"></div>
+    <div class="btabs" id="bTabs"><button data-btab="Collect">Collect</button><button data-btab="Analysis">Analysis</button><button data-btab="Itinerary">Itinerary</button></div>
+    <div class="bpane" id="pCollect">
+      <div class="members" id="bMembers"></div>
+      <div><span class="blabel">Add a post you saved</span>
+        <div class="linkform"><input id="bLink" placeholder="Instagram, TikTok or YouTube link" aria-label="Post link"><button class="bbtn" data-act="add"><svg width="14" height="14"><use href="#i-plus"/></svg>Add</button></div></div>
+      <div class="bihead"><div><h2 class="serif">Shared places</h2><small id="bCount"></small></div></div>
+      <div class="bitems" id="bItems"></div>
+      <button class="bbtn" data-act="analyze" id="bAnalyze">Analyze blend</button>
+      <div class="bcode"><svg width="14" height="14"><use href="#i-share"/></svg>Blend code <strong>K7Q2XM</strong><span style="margin-left:auto">Friends join with this</span></div>
+    </div>
+    <div class="bpane" id="pAnalysis"></div>
+    <div class="bpane" id="pItinerary"></div>
+  </div>
+</section>
+
+<!-- DOCK -->
+<nav class="dock" id="dock" aria-label="motif">
+  <button class="ditem" data-go="home" data-tab="home"><svg width="20" height="20"><use href="#i-home"/></svg>Home</button>
+  <button class="ditem" data-go="saved" data-tab="saved"><svg width="20" height="20"><use href="#i-bookmark"/></svg>Saved<span class="dbadge" id="savedCount"></span></button>
+  <button class="dcap" id="shutter" aria-label="Capture a feeling"><svg width="21" height="21"><use href="#i-camera"/></svg></button>
+  <button class="ditem" data-go="taste" data-tab="taste"><svg width="20" height="20"><use href="#i-sliders"/></svg>Taste</button>
+</nav>
+
+<script>
+const IMG = n => `../assets/img/${n}.jpg`;
+const SCENES = [
+  { id:"neon", mode:"shutter", img:"neon-lantern",
+    mood:"Late-night neon glow", lighting:"neon-electric",
+    desc:"Saturated reds and electric blue after dark — a buzzing late-night food alley.",
+    palette:["#d2263f","#2a3b8f","#f2a65a"], tags:["neon","nocturnal","street food","buzzing"],
+    items:[
+      {img:"neon-street",venue:"Neon Alley Ramen",verified:true,handle:"nightbites.dxb",platform:"TikTok",loc:"Al Karama, Dubai",km:4.2,price:"AED 45–60 a bowl",insight:"Go after 11pm — the broth is richer and the queue is half as long.",adv:.3},
+      {img:"dark-dining",venue:"Lantern Room Izakaya",verified:true,handle:"tokyotodubai",platform:"Instagram",loc:"JLT, Dubai",km:18.6,price:null,insight:"Ask for the counter seats facing the grill — it's all smoke and red glow.",adv:.6},
+      {img:"warm-hall",venue:"Red-lit night market hall",verified:false,handle:"wanderwithzee",platform:"Instagram",loc:"Dubai",km:null,price:null,insight:"Shared tables under hanging lanterns; the creator didn't name the spot.",adv:.9},
+    ]},
+  { id:"stairs", mode:"shutter", img:"white-stairs",
+    mood:"Sunlit whitewashed calm", lighting:"bright-airy",
+    desc:"Bright white walls, deep blue water and soft afternoon sun — an airy seaside escape.",
+    palette:["#f4f1ea","#1f6fb2","#c9b79c"], tags:["bright","airy","coastal","unhurried"],
+    items:[
+      {img:"palm-beach",venue:"Kite Beach Shack",verified:true,handle:"saltyhaze",platform:"TikTok",loc:"Umm Suqeim, Dubai",km:12.4,price:null,insight:"Bring a towel and stay for sunset — the water goes glass-flat around 5.",adv:.35},
+      {img:"pool-deck",venue:"Driftwood Beach House",verified:true,handle:"slowsundays.uae",platform:"Instagram",loc:"Al Zorah, Ajman",km:38,price:"Day pass AED 150",insight:"Quietest on weekdays; the wooden deck feels like the Aegean.",adv:.65},
+      {img:"blue-pool",venue:"Blue-hour lagoon pool",verified:false,handle:"abroadwithnoor",platform:"Instagram",loc:"UAE",km:null,price:null,insight:"Similar whitewashed lines and calm blue water; venue not confirmed.",adv:.85},
+    ]},
+  { id:"dinner", mode:"screenshot", img:"golden-dinner",
+    mood:"Candlelit golden supper", lighting:"candlelight",
+    desc:"Low warm light, linen and clinking glasses — an unhurried dinner place for two.",
+    palette:["#c98a3e","#3a2416","#efe2cc"], tags:["warm","intimate","candlelit","unhurried"],
+    items:[
+      {img:"sea-terrace",venue:"Marea Terrace",verified:true,handle:"saltandsaffron",platform:"Instagram",loc:"Dubai Marina",km:22,price:"AED 250 for two",insight:"Book the 7pm slot — the sun drops right behind the marina.",adv:.4},
+      {img:"spice-table",venue:"Saffron & Smoke",verified:true,handle:"feastwithfarah",platform:"TikTok",loc:"Jumeirah 1, Dubai",km:9.1,price:"Mains from AED 95",insight:"The lamb ouzi is why you come; the lighting is why you stay.",adv:.5},
+      {img:"garden-cafe",venue:"Courtyard supper club",verified:false,handle:"dxbdatenights",platform:"Instagram",loc:"Dubai",km:null,price:null,insight:"Same warm candle glow and linen tables; the creator didn't tag it.",adv:.8},
+    ]},
+];
+const STEPS = {
+  shutter:["Reading light, texture & atmosphere…","Searching real creator videos on Oriane…","Matching against your taste graph…"],
+  screenshot:["Inspecting your saved screenshot…","Matching the scene across Oriane video index…","Locating the venue & creator insights…"],
+};
+const CITIES=["Dubai","Abu Dhabi","London","Paris","Tokyo","New York"];
+const COMPS=["solo","friends","date","family"];
+
+const S = { scene:0, cur:null, queue:[], idx:0, saved:[], stats:{c:0,s:0,v:0}, weights:{}, adv:45, budget:200, dist:15, city:"Dubai", comp:"solo", playing:false, ret:"capture" };
+const $ = id => document.getElementById(id);
+function post(type, data){ try{ parent.postMessage({source:"motif-demo",type,...data},"*") }catch(e){} }
+
+function show(name){
+  document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===name));
+  const docked=["home","capture","saved","taste"].includes(name);
+  $("dock").classList.toggle("off",!docked);
+  $("dock").querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("on",b.dataset.tab===name));
+  $("shutter").classList.toggle("on",name==="capture");
+  if(name!=="home"&&V.on) stopVoice();
+  if(name==="home") renderHome();
+  if(name==="blend") renderBlend();
+  if(name==="saved") renderSaved();
+  if(name==="taste") renderTaste();
+  if(name!=="discovery") stopPlay();
+  $("toast").classList.remove("on");
+  post("screen",{screen:name});
+}
+document.addEventListener("click",e=>{const g=e.target.closest("[data-go]"); if(g) show(g.dataset.go)});
+let toastT; function toast(t){const el=$("toast");el.textContent=t;el.classList.remove("on");void el.offsetWidth;el.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("on"),1900)}
+
+/* capture */
+function renderScenes(){
+  $("scenes").innerHTML = SCENES.filter(s=>s.mode==="shutter").map((s,i)=>`<button class="scene ${S.scene===i?"on":""}" data-i="${i}" style="background-image:url(${IMG(s.img)})" aria-label="${s.mood}"></button>`).join("");
+  $("capBg").style.backgroundImage=`url(${IMG(SCENES[S.scene].img)})`;
+}
+$("scenes").addEventListener("click",e=>{const b=e.target.closest(".scene"); if(!b) return; S.scene=+b.dataset.i; renderScenes()});
+function snap(){ $("flash").classList.remove("go"); void $("flash").offsetWidth; $("flash").classList.add("go"); setTimeout(()=>process(SCENES[S.scene]),260) }
+$("shutter").onclick=()=>{ if(!$("capture").classList.contains("on")){ show("capture"); return } snap() };
+$("uploadBtn").onclick=snap;
+$("importBtn").onclick=()=>$("sheet").classList.add("on");
+$("savedImport").onclick=()=>{show("capture");$("sheet").classList.add("on")};
+$("closeSheet").onclick=()=>$("sheet").classList.remove("on");
+$("sheet").onclick=e=>{if(e.target.id==="sheet") $("sheet").classList.remove("on")};
+$("useShot").onclick=()=>{$("sheet").classList.remove("on"); process(SCENES[2])};
+
+/* processing */
+let procTimers=[];
+function process(scene){
+  procTimers.forEach(clearTimeout); procTimers=[];
+  S.cur=scene; S.stats.c++;
+  show("processing");
+  $("procBg").style.backgroundImage=$("procTile").style.backgroundImage=`url(${IMG(scene.img)})`;
+  $("procPal").innerHTML=""; $("procMood").textContent=""; $("procTags").innerHTML="";
+  const steps=STEPS[scene.mode];
+  $("procSteps").innerHTML=steps.map(t=>`<div><i></i>${t}</div>`).join("");
+  const rows=[...$("procSteps").children]; rows[0].classList.add("on");
+  let sec=0; $("procElapsed").textContent="0s";
+  const tick=setInterval(()=>{sec++;$("procElapsed").textContent=sec+"s"},1000); procTimers.push(tick);
+  const at=(ms,fn)=>procTimers.push(setTimeout(fn,ms));
+  at(900,()=>{$("procPal").innerHTML=scene.palette.map((c,i)=>`<i style="background:${c};animation-delay:${i*.12}s"></i>`).join("")});
+  at(1300,()=>{$("procMood").textContent=scene.mood; $("procTags").innerHTML=scene.tags.map((t,i)=>`<span style="animation-delay:${i*.08}s">${t}</span>`).join("")});
+  at(1700,()=>{rows[0].classList.replace("on","done");rows[1].classList.add("on")});
+  at(3100,()=>{rows[1].classList.replace("on","done");rows[2].classList.add("on")});
+  at(4400,()=>{clearInterval(tick); scene.tags.forEach((t,i)=>S.weights[t]=(S.weights[t]||0)+1-i*.18); startDiscovery(scene)});
+}
+
+/* discovery */
+const drive = km => Math.round(km/30*60);
+function startDiscovery(scene){
+  S.ret="capture";
+  S.queue=[...scene.items].sort((a,b)=>score(b)-score(a)); S.idx=0;
+  $("dEmpty").classList.remove("on");
+  show("discovery"); renderCard();
+}
+function score(it){ const a=S.adv/100; return (it.verified?1:0) + (1-Math.abs(it.adv-a)) - (it.km&&it.km>S.dist?0.6:0) }
+function renderCard(){
+  const sc=S.cur, it=S.queue[S.idx];
+  if(!it){ $("dEmpty").classList.add("on"); return }
+  stopPlay();
+  $("discBg").style.backgroundImage=`url(${IMG(it.img)})`;
+  $("dDots").innerHTML=sc.palette.map(c=>`<i style="background:${c}"></i>`).join("");
+  $("dMood").textContent=sc.mood;
+  $("dDot").style.background=it.verified?"var(--sage)":"var(--accent)";
+  $("dVer").textContent=it.verified?"Named in the creator's video":"Visual match · venue unconfirmed";
+  $("dHandle").innerHTML=`@${it.handle}<svg width="11" height="11"><use href="#i-up"/></svg>`;
+  const left=S.queue.length-S.idx-1; $("dMore").textContent=left>0?`${left} more`:"last match";
+  $("dVenue").textContent=vname(it);
+  const m=[`<span><svg width="13" height="13" style="color:var(--accent)"><use href="#i-pin"/></svg>${it.loc}</span>`];
+  if(it.km) m.push(`<span>${it.approx?"≈ ":""}${it.km} km · ~${drive(it.km)} min est.</span>`);
+  if(it.price) m.push(`<span>${it.price} · creator-quoted</span>`);
+  $("dMeta").innerHTML=m.join("");
+  $("dInsight").innerHTML=`“${it.insight}”<small>Summarized from @${it.handle}'s ${it.platform} post</small>`;
+  $("goSlot").innerHTML = it.verified
+    ? `<button class="go" id="btnGo"><svg width="16" height="16"><use href="#i-nav"/></svg>GO</button>`
+    : `<div class="nogo glass">Creator didn't share the location</div>`;
+  if(it.verified) $("btnGo").onclick=()=>{S.stats.v++; toast("Opened in Google Maps"); post("action",{action:"go"})};
+  const isSaved=S.saved.some(s=>s.venue===it.venue);
+  $("btnSave").classList.toggle("saved",isSaved);
+  $("btnSave").querySelector("svg").setAttribute("fill",isSaved?"currentColor":"none");
+  $("playingLbl").textContent=`@${it.handle} · ${it.platform}`;
+  $("dcard").classList.remove("fade"); void $("dcard").offsetWidth; $("dcard").classList.add("fade");
+}
+function next(){ S.idx++; renderCard() }
+$("btnSave").onclick=()=>{
+  const it=S.queue[S.idx]; if(!it) return;
+  if(S.saved.some(s=>s.venue===it.venue)){ toast("Already in Saved"); return }
+  S.saved.unshift({...it, palette:S.cur.palette, tags:S.cur.tags, x:it.x??(it.km?18+(it.venue.length*37)%64:null), y:it.y??(it.km?20+(it.venue.length*53)%60:null)}); S.stats.s++;
+  S.cur.tags.forEach((t,i)=>S.weights[t]=(S.weights[t]||0)+2-i*.35);
+  updateBadge(); renderCard(); toast("Saved to your collection"); post("action",{action:"save"});
+};
+$("btnNo").onclick=()=>{ toast("Noted — fewer like this"); next() };
+function steer(dir){
+  const rest=S.queue.slice(S.idx+1);
+  if(dir==="close"){
+    S.adv=Math.max(10,S.adv-8);
+    const withKm=rest.filter(r=>r.km); rest.sort((a,b)=>(a.km??999)-(b.km??999));
+    toast(withKm.length?"Closer & lower-spend picks first":"No distance or price data on these — next match");
+  } else {
+    S.adv=Math.min(95,S.adv+14); rest.sort((a,b)=>b.adv-a.adv); toast("Lesser-known creators first");
+  }
+  S.queue=[...S.queue.slice(0,S.idx+1),...rest]; next();
+}
+$("dBack").onclick=()=>show(S.ret||"capture");
+$("steerClose").onclick=()=>steer("close");
+$("steerAdv").onclick=()=>steer("adv");
+function stopPlay(){ S.playing=false; $("playing").classList.remove("on"); $("playBtn").innerHTML=`<svg width="14" height="14"><use href="#i-play"/></svg><span>Play</span>` }
+$("playBtn").onclick=()=>{
+  if(S.playing){ stopPlay(); return }
+  S.playing=true; $("playing").classList.add("on");
+  $("playBtn").innerHTML=`<svg width="15" height="15"><use href="#i-x"/></svg><span>Close</span>`;
+};
+/* swipe */
+(()=>{ let x0=null,dx=0; const card=$("dcard"), hint=$("swipeHint"), area=$("discovery");
+  area.addEventListener("pointerdown",e=>{ if(e.target.closest("button,a")) return; x0=e.clientX; dx=0 });
+  area.addEventListener("pointermove",e=>{ if(x0===null) return; dx=e.clientX-x0; card.style.transform=`translateX(${dx*.35}px)`;
+    if(Math.abs(dx)>30){hint.style.display="block";hint.textContent=dx<0?"Closer & lighter spend ←":"→ More adventurous"} else hint.style.display="none" });
+  const end=()=>{ if(x0===null) return; card.style.transform=""; hint.style.display="none"; if(dx<-80) steer("close"); else if(dx>80) steer("adv"); x0=null };
+  area.addEventListener("pointerup",end); area.addEventListener("pointerleave",end);
+})();
+
+/* saved */
+function updateBadge(){ const b=$("savedCount"); b.textContent=S.saved.length; b.style.display=S.saved.length?"flex":"none" }
+function renderSaved(){
+  const near=S.saved.filter(s=>s.km&&s.km<=6);
+  let h=`<div class="banner"><span>${S.saved.length?(near.length?`${near.length} saved place${near.length>1?"s":""} within 6 km of you`:"No saved places within 6 km right now"):"Turn on location to see saved places near you"}</span><b>${S.saved.length?"Dubai":"Turn on"}</b></div>`;
+  if(!S.saved.length){
+    h+=`<div class="lempty"><h2 class="serif">Your visual memory is empty</h2><p>Save places you discover through Vibe-Shutter or import screenshots from Instagram and TikTok to build your collection.</p>
+    <button class="blackpill" data-go="capture" style="padding:12px 22px"><svg width="15" height="15"><use href="#i-camera"/></svg>Open camera</button></div>`;
+  } else {
+    h+=S.saved.map(s=>`<div class="sitem"><div class="th" style="background-image:url(${IMG(s.img)})"></div><div style="flex:1;min-width:0">
+      <div class="serif">${vname(s)}</div><div class="sub">${s.loc}${s.km?` · ${s.approx?"≈ ":""}${s.km} km`:""}</div>
+      <span class="badge"><i style="background:${s.verified?"var(--sage)":"var(--accent)"}"></i>${s.verified?"Verified place":"Saved match"}</span>
+      <div class="row"><span class="pdots">${s.palette.map(c=>`<i style="background:${c}"></i>`).join("")}</span><a href="#" onclick="return false">Creator video ↗</a></div></div></div>`).join("");
+  }
+  $("savedList").innerHTML=h;
+}
+
+/* taste */
+function renderTaste(){
+  $("stC").textContent=S.stats.c; $("stS").textContent=S.stats.s; $("stV").textContent=S.stats.v;
+  const w=Object.entries(S.weights).sort((a,b)=>b[1]-a[1]).slice(0,5), max=w.length?w[0][1]:1;
+  $("learnTxt").style.display=w.length?"none":"block";
+  $("moodBars").innerHTML=w.map(([k,v])=>`<div><span>${k}</span><span class="trk"><i style="width:${Math.round(v/max*100)}%"></i></span></div>`).join("");
+  $("cities").innerHTML=CITIES.map(c=>`<button class="chip ${c===S.city?"on":""}" data-city="${c}">${c}</button>`).join("");
+  $("comps").innerHTML=COMPS.map(c=>`<button class="chip acc ${c===S.comp?"on":""}" data-comp="${c}">${c}</button>`).join("");
+  $("rAdv").value=S.adv; $("vAdv").textContent=S.adv+"%";
+  $("rBud").value=S.budget; $("vBud").textContent="AED "+S.budget;
+  $("rDist").value=S.dist; $("vDist").textContent=S.dist+" km";
+}
+$("cities").onclick=e=>{const b=e.target.closest("[data-city]"); if(!b) return; S.city=b.dataset.city; $("cityLbl").textContent=S.city; $("hCity").textContent=S.city; renderTaste()};
+$("comps").onclick=e=>{const b=e.target.closest("[data-comp]"); if(!b) return; S.comp=b.dataset.comp; renderTaste()};
+$("rAdv").oninput=e=>{S.adv=+e.target.value; $("vAdv").textContent=S.adv+"%"};
+$("rBud").oninput=e=>{S.budget=+e.target.value; $("vBud").textContent="AED "+S.budget};
+$("rDist").oninput=e=>{S.dist=+e.target.value; $("vDist").textContent=S.dist+" km"};
+$("resetBtn").onclick=()=>{S.weights={};S.adv=45;S.budget=200;S.dist=15;S.stats={c:0,s:0,v:0};renderTaste();toast("Taste graph reset")};
+
+/* home */
+const HOME=[
+  {id:"h1",img:"skyline",venue:"Level 43 Sky Lounge",verified:true,handle:"rooftopsofdubai",platform:"TikTok",loc:"Sheikh Zayed Rd, Dubai",km:3.1,cost:55,price:"Mocktails from AED 55",insight:"Get there 20 minutes before sunset and ask for the corner by the glass.",adv:.4,moods:["Rooftops","Golden hour","Date night","Late night"],tags:["buzzing","nocturnal","warm"],x:56,y:36},
+  {id:"h2",img:"latte",venue:"Kulture House",verified:true,handle:"dxbcoffeecrawl",platform:"Instagram",loc:"Jumeirah 1, Dubai",km:5.8,cost:24,price:"Flat white AED 24",insight:"Sit by the window at 4pm — the light through the palms is the whole point.",adv:.35,moods:["Golden hour","Hidden cafés"],tags:["warm","unhurried","bright"],x:38,y:44},
+  {id:"h3",img:"neon-street",venue:"Neon Alley Ramen",verified:true,handle:"nightbites.dxb",platform:"TikTok",loc:"Al Karama, Dubai",km:4.2,cost:60,price:"AED 45–60 a bowl",insight:"Go after 11pm — the broth is richer and the queue is half as long.",adv:.3,moods:["Late night","Cheap eats"],tags:["neon","nocturnal","street food"],x:63,y:30},
+  {id:"h4",img:"old-city",venue:"Al Fahidi courtyard café",verified:false,handle:"slowdubai",platform:"Instagram",loc:"Al Fahidi, Dubai",km:7.4,approx:true,cost:null,price:null,insight:"Tucked behind the wind towers — the creator only tagged the neighbourhood.",adv:.7,moods:["Hidden cafés","Cheap eats"],tags:["unhurried","airy"],x:70,y:22},
+  {id:"h5",img:"sea-terrace",venue:"Marea Terrace",verified:true,handle:"saltandsaffron",platform:"Instagram",loc:"Dubai Marina",km:22,cost:125,price:"AED 250 for two",insight:"Book the 7:30 slot; the terrace catches the last orange light off the water.",adv:.5,moods:["Date night","Golden hour"],tags:["warm","intimate","candlelit","coastal"],x:14,y:74},
+  {id:"h6",img:"marina",venue:"Marina Walk dhow cruise",verified:true,handle:"weekendinuae",platform:"YouTube",loc:"Dubai Marina",km:21.5,approx:true,cost:120,price:"From AED 120",insight:"Take the 8pm sailing — the towers light up as you pass under them.",adv:.55,moods:["Late night","Date night"],tags:["nocturnal","coastal"],x:18,y:68},
+  {id:"h7",img:"sunset-beach",venue:"Kite Beach shack",verified:true,handle:"saltyhaze",platform:"TikTok",loc:"Umm Suqeim, Dubai",km:12.4,cost:null,price:null,insight:"Bring a towel and stay for sunset — it's busiest just after the call to prayer.",adv:.6,moods:["Golden hour","Cheap eats"],tags:["bright","airy","coastal"],x:30,y:56}
+];
+const CHIPS=[["Golden hour","golden hour"],["Hidden cafés","hidden cafés"],["Late night","late night"],["Rooftops","rooftop places"],["Cheap eats","cheap eats"],["Date night","date night"]];
+const H={chip:null,query:null,budget:null,gps:"off",focus:null,items:[]};
+const ME={x:48,y:50};
+const vname = i => i.verified ? i.venue : "Venue not confirmed";
+function greeting(){const h=new Date().getHours();return h<12?"Good morning":h<17?"Good afternoon":"Good evening"}
+function homeItems(){
+  let list=HOME.filter(i=>!H.chip||i.moods.includes(H.chip));
+  if(H.budget) list=list.filter(i=>!i.cost||i.cost<=H.budget);
+  const sc=i=>(i.verified?1:0)+i.tags.reduce((a,t)=>a+(S.weights[t]||0)*.25,0)-(H.gps==="on"&&i.km>S.dist?.6:0)-(S.saved.some(s=>s.venue===i.venue)?.4:0);
+  return list.map((i,n)=>({i,n,s:sc(i)})).sort((a,b)=>b.s-a.s||a.n-b.n).map(o=>o.i);
+}
+function isCold(){ return !H.query && !S.saved.length && !Object.keys(S.weights).length }
+function homeReasons(){
+  if(isCold()) return [`Popular with creators in ${S.city}`];
+  const r=[];
+  if(H.query) r.push(`You asked for "${H.query}"`);
+  const top=Object.entries(S.weights).sort((a,b)=>b[1]-a[1]).slice(0,2).map(e=>e[0]);
+  if(top.length) r.push(`You like ${top.join(", ")} spots`);
+  if(S.saved.length) r.push(`Because you saved ${vname(S.saved[0])}`);
+  if(H.budget) r.push(`Within AED ${H.budget}`);
+  return r.length?r:[`Places in ${S.city}`];
+}
+function renderHome(){
+  $("hGreet").textContent=greeting(); $("hCity").textContent=S.city;
+  $("hGps").classList.toggle("is-on",H.gps==="on");
+  $("hGpsLbl").textContent=H.gps==="on"?"GPS on":H.gps==="req"?"Locating":"GPS off";
+  $("hGpsIc").classList.toggle("spin",H.gps==="req");
+  $("hMoods").innerHTML=CHIPS.map(([l])=>`<button class="mchip ${H.chip===l?"on":""}" data-chip="${l}">${l}</button>`).join("");
+  const reasons=homeReasons();
+  $("hSub").textContent=isCold()?`Popular with creators in ${S.city}`:reasons.join(" · ");
+  $("hSub").classList.toggle("cold",isCold());
+  H.items=homeItems();
+  if(!H.items.some(i=>i.id===H.focus)) H.focus=H.items[0]?H.items[0].id:null;
+  $("hCar").innerHTML=H.items.length?H.items.map(i=>{
+    const d=H.gps==="on"&&i.km?`<span class="rbadge">${i.approx?"≈ ":""}${i.km.toFixed(1)} km</span>`:"";
+    const p=i.price?`<span class="rbadge">${i.price} · creator-quoted</span>`:"";
+    return `<button class="rcard ${i.id===H.focus?"on":""}" data-id="${i.id}"><span class="im" style="background-image:url(${IMG(i.img)})"></span><span class="gr"></span><span class="reason"><svg width="11" height="11"><use href="#i-spark"/></svg>${reasons[0]}</span><span class="rcopy"><span class="rsrc">${i.platform} · @${i.handle}</span><span class="serif rven">${vname(i)}</span><span class="rarea">${i.loc}</span><span class="rbadges">${d}${p}</span></span></button>`}).join("")
+    :`<div class="hempty"><strong>Nothing matched that yet</strong><span>Try another mood, or capture a photo to start a fresh search.</span></div>`;
+  $("hMapNote").textContent=H.gps==="on"?"Distances from your location":"Turn on location for distances";
+  renderMap(); renderNearby();
+}
+function renderMap(){
+  const p=H.items.map(i=>`<button class="pin rec ${i.approx?"approx":""} ${i.id===H.focus?"on":""}" data-id="${i.id}" style="left:${i.x}%;top:${i.y}%" aria-label="${vname(i)}"></button>`);
+  S.saved.filter(s=>s.x!=null).forEach(s=>p.push(`<span class="pin sav" style="left:${s.x}%;top:${s.y}%"></span>`));
+  if(H.gps==="on") p.push(`<span class="pin me" style="left:${ME.x}%;top:${ME.y}%"></span>`);
+  const f=H.items.find(i=>i.id===H.focus);
+  if(f) p.push(`<span class="maplabel" style="left:${Math.min(80,Math.max(20,f.x))}%;top:${f.y}%">${vname(f)}</span>`);
+  $("hPins").innerHTML=p.join("");
+}
+function renderNearby(){
+  const near=H.gps==="on"?S.saved.filter(s=>s.km&&s.km<=S.dist):[];
+  $("hNear").innerHTML=near.length?`<div class="shead"><div><h2 class="serif">Saved nearby</h2><p>Within ${S.dist} km of you</p></div></div><div class="nstrip">${near.map(s=>`<button class="ncard" data-go="saved"><b>${vname(s)}</b><span>${s.loc} · ${s.km} km</span></button>`).join("")}</div>`:"";
+}
+function focusRec(id,scroll){
+  H.focus=id;
+  $("hCar").querySelectorAll(".rcard").forEach(el=>el.classList.toggle("on",el.dataset.id===id));
+  if(scroll){const el=$("hCar").querySelector(`[data-id="${id}"]`); if(el) $("hCar").scrollTo({left:el.offsetLeft,behavior:"smooth"})}
+  renderMap();
+}
+let refT;
+function refreshHome(){
+  $("hShim").classList.add("on"); $("hRefr").classList.add("on");
+  clearTimeout(refT); refT=setTimeout(()=>{ $("hShim").classList.remove("on"); $("hRefr").classList.remove("on"); H.focus=null; renderHome(); $("hCar").scrollTo({left:0}) },750);
+}
+$("hMoods").onclick=e=>{const b=e.target.closest("[data-chip]"); if(!b) return; const l=b.dataset.chip;
+  if(H.chip===l){H.chip=null;H.query=null} else {H.chip=l;H.query=CHIPS.find(c=>c[0]===l)[1]} H.budget=null;
+  $("hMoods").querySelectorAll(".mchip").forEach(c=>c.classList.toggle("on",c.dataset.chip===H.chip)); refreshHome()};
+$("hGps").onclick=()=>{ if(H.gps==="req") return; if(H.gps==="on"){H.gps="off";renderHome();return}
+  H.gps="req"; renderHome(); setTimeout(()=>{H.gps="on"; renderHome(); toast("Location on · sample position")},800) };
+$("hCityBtn").onclick=()=>show("taste");
+$("hCar").addEventListener("click",e=>{const c=e.target.closest(".rcard"); if(c) openFromHome(c.dataset.id)});
+$("hPins").addEventListener("click",e=>{const p=e.target.closest(".pin.rec"); if(p) focusRec(p.dataset.id,true)});
+$("hCar").addEventListener("scroll",()=>{const c=$("hCar"),x=c.scrollLeft; let best=null,bd=1e9;
+  c.querySelectorAll(".rcard").forEach(el=>{const d=Math.abs(el.offsetLeft-x); if(d<bd){bd=d;best=el.dataset.id}});
+  if(best&&best!==H.focus) focusRec(best,false)},{passive:true});
+function openFromHome(id){
+  const k=H.items.findIndex(i=>i.id===id); if(k<0) return;
+  S.cur={mode:"recommendation",mood:H.chip||"For you",palette:["#c96a4b","#7f9480","#e6d8c8"],tags:H.items[k].tags};
+  S.queue=[...H.items.slice(k),...H.items.slice(0,k)]; S.idx=0; S.ret="home";
+  $("dEmpty").classList.remove("on"); show("discovery"); renderCard();
+}
+
+/* voice */
+const V={on:false,t:[]};
+function setOrb(st){
+  const ic={idle:"i-mic",connecting:"i-loader",listening:"i-mic",speaking:"i-audio"}[st];
+  const lb={idle:"Talk to motif",connecting:"Connecting",listening:"Listening",speaking:"motif is speaking"}[st];
+  $("orb").innerHTML=`<svg width="22" height="22" class="${st==="connecting"?"spin":""}"><use href="#${ic}"/></svg>`;
+  $("orb").classList.toggle("live",st==="listening"||st==="speaking"); $("orb").setAttribute("aria-label",lb);
+}
+function vAdd(h){ $("vBody").insertAdjacentHTML("beforeend",h); $("vPanel").scrollTop=1e5 }
+function startVoice(){
+  if(V.on) return; V.on=true; V.t.forEach(clearTimeout); V.t=[];
+  const at=(ms,f)=>V.t.push(setTimeout(f,ms));
+  $("vPanel").classList.add("on"); setOrb("connecting");
+  $("vBody").innerHTML=`<p class="vstatus"><svg width="14" height="14" class="spin"><use href="#i-loader"/></svg>Connecting…</p>`;
+  at(900,()=>{ $("vBody").innerHTML=""; setOrb("speaking"); vAdd(`<p class="vmsg"><span>motif</span>Hey, I'm motif. Tell me the feeling you're after, and I'll find the place.</p>`) });
+  at(2700,()=>{ setOrb("listening"); vAdd(`<p class="vmsg"><span>You</span>Somewhere for a quiet date tonight, under 200 dirhams.</p>`) });
+  at(3700,()=>{ vAdd(`<p class="vstatus" id="vUpd"><svg width="14" height="14" class="spin"><use href="#i-loader"/></svg>Updating the places on screen…</p>`);
+    H.chip="Date night"; H.query="quiet date spot"; H.budget=200; renderHome(); refreshHome() });
+  at(4900,()=>{ const u=$("vUpd"); if(u) u.remove(); setOrb("speaking"); const t=H.items[0];
+    vAdd(`<p class="vmsg"><span>motif</span>${t?`Done — date spots within AED 200. Top pick is ${vname(t)}${t.price?`; the creator quotes ${t.price.charAt(0).toLowerCase()+t.price.slice(1)}`:""}. Want me to open it?`:"I couldn't find a creator-backed match for that yet."}</p>`) });
+  at(7200,()=>setOrb("listening"));
+}
+function stopVoice(){ V.on=false; V.t.forEach(clearTimeout); V.t=[]; $("vPanel").classList.remove("on"); setOrb("idle") }
+$("orb").onclick=()=>V.on?stopVoice():startVoice();
+$("vClose").onclick=stopVoice;
+
+/* blend */
+const MEMBERS=[["You","#c96a4b"],["Sara","#718574"],["Omar","#756954"]];
+const B={tab:"Collect",analyzed:false,working:false,added:false,posts:[
+  {m:"You",img:"latte",pf:"Instagram",title:"Kulture House",st:"ready"},
+  {m:"Sara",img:"skyline",pf:"TikTok",title:"Level 43 Sky Lounge",st:"ready"},
+  {m:"Omar",img:"sunset-beach",pf:"YouTube",title:"Kite Beach shack",st:"ready"},
+  {m:"Sara",img:"garden-cafe",pf:"Instagram",title:"Venue not named",st:"ready"}]};
+const STOPS=[
+  {t:"Afternoon",m:"You",img:"latte",v:"Kulture House",a:"Jumeirah 1",why:"All three of you saved soft, sun-lit places — start slow here.",p:"Flat white AED 24",next:"≈ 4.1 km to next",x:38,y:44},
+  {t:"Sunset",m:"Omar",img:"sunset-beach",v:"Kite Beach shack",a:"Umm Suqeim",why:"The strongest shared signal is sunset; this is where it peaks.",p:null,next:"≈ 11.8 km to next",x:30,y:56},
+  {t:"Late evening",m:"Sara",img:"skyline",v:"Level 43 Sky Lounge",a:"Sheikh Zayed Rd",why:"Ends on the city view two of you saved.",p:"Mocktails from AED 55",next:null,x:56,y:36}];
+function bmsg(t){const el=$("bMsg"); el.textContent=t; el.classList.remove("on"); void el.offsetWidth; el.classList.add("on")}
+function renderBlend(){
+  $("bTabs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.btab===B.tab));
+  ["Collect","Analysis","Itinerary"].forEach(t=>$("p"+t).classList.toggle("on",t===B.tab));
+  $("bMembers").innerHTML=MEMBERS.map(([n,c])=>`<span class="mem"><i style="background:${c}">${n[0]}</i>${n}</span>`).join("");
+  $("bItems").innerHTML=B.posts.map(p=>`<div class="bitem"><div class="th" style="background-image:url(${IMG(p.img)})"></div><div class="c"><b>${p.st==="ready"?p.title:"Checking post…"}</b><span>${p.m} · ${p.pf}</span><span class="bst ${p.st==="ready"?"":"wait"}">${p.st==="ready"?"Ready":"Checking with Oriane…"}</span></div></div>`).join("");
+  const ready=B.posts.filter(p=>p.st==="ready").length;
+  $("bCount").textContent=`${B.posts.length} posts · ${ready} ready`;
+  $("bAnalyze").disabled=B.working; $("bAnalyze").textContent=B.working?"Finding the overlap…":B.analyzed?"Re-analyze blend":"Analyze blend";
+  $("pAnalysis").innerHTML=B.analyzed?`
+    <div class="score"><span>Group overlap</span><strong>${B.added?74:72}%</strong><small>${ready} posts · 3 members</small></div>
+    <h2 class="serif bh2">Shared signals</h2>
+    <div class="vcloud">${[["sunset",3],["cozy",3],["scenic",2],["foodie",2],["trendy",1],["chill",1]].map(([k,n])=>`<span>${k}<small>${n}</small></span>`).join("")}</div>
+    <h2 class="serif bh2">Pairwise overlap</h2>
+    <div>${[["You · Sara",78],["You · Omar",64],["Sara · Omar",69]].map(([k,n])=>`<div class="pbar"><span>${k}</span><i><b style="width:${n}%"></b></i><strong>${n}%</strong></div>`).join("")}</div>
+    <div class="bcols">
+      <div><h3>Categories</h3><p>café<b>2</b></p><p>rooftop<b>1</b></p><p>beach<b>1</b></p></div>
+      <div><h3>Areas</h3><p>Jumeirah<b>2</b></p><p>Downtown<b>1</b></p><p>Umm Suqeim<b>1</b></p></div>
+      <div><h3>Cuisine</h3><p>specialty coffee<b>1</b></p>${B.added?"<p>japanese<b>1</b></p>":""}</div>
+      <div><h3>Price</h3><p>mid<b>2</b></p><p>budget<b>1</b></p></div>
+    </div>
+    <h2 class="serif bh2">Each member’s taste</h2>
+    <div class="tcards"><div><strong>You</strong><span>cozy · sunset · café</span></div><div><strong>Sara</strong><span>scenic · trendy · rooftop</span></div><div><strong>Omar</strong><span>chill · sunset · beach</span></div></div>
+    <p class="bsplit">Instagram 2 · TikTok ${B.added?2:1} · YouTube 1</p>
+    <button class="bbtn" data-btab="Itinerary">See the itinerary</button>`
+    :`<div class="bempty"><h2>There’s a shared feeling in here.</h2><p>Analyze the posts your group saved to see where your tastes overlap.</p><button class="bbtn" data-act="analyze" ${B.working?"disabled":""}>${B.working?"Finding the overlap…":"Analyze blend"}</button></div>`;
+  $("pItinerary").innerHTML=B.analyzed?`
+    <div class="bmap"><svg class="mapart"><use href="#mapart"/></svg><svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${STOPS.map(s=>s.x+","+s.y).join(" ")}" fill="none" stroke="#c96a4b" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/></svg>${STOPS.map((s,i)=>`<span class="bmk" style="left:${s.x}%;top:${s.y}%">${i+1}</span>`).join("")}</div>
+    ${STOPS.map((s,i)=>`<div class="stop"><span class="sidx">${i+1}</span><div class="th" style="background-image:url(${IMG(s.img)})"></div><div class="c"><span>${s.t} · from ${s.m}</span><h2 class="serif">${s.v}</h2><small>${s.a}, Dubai</small><p>${s.why}</p>${s.p?`<small>${s.p} · creator-stated</small>`:""}${s.next?`<small>${s.next}</small>`:""}<div class="lk"><a href="#" onclick="return false"><svg width="11" height="11"><use href="#i-nav"/></svg>GO</a><a href="#" onclick="return false">Source ↗</a></div></div></div>`).join("")}
+    <p class="bnote">Every stop comes from a post someone in the blend shared. Sara's unnamed courtyard café is left out because the creator didn't confirm the venue.</p>`
+    :`<div class="bempty"><h2>No itinerary yet.</h2><p>Analyze the blend first — motif only builds stops from places your group actually shared.</p><button class="bbtn" data-btab="Collect">Back to collect</button></div>`;
+}
+function analyzeBlend(){ if(B.working) return; B.working=true; renderBlend(); setTimeout(()=>{B.working=false;B.analyzed=true;B.tab="Analysis";renderBlend();$("bScroll").scrollTop=0},1500) }
+$("blend").addEventListener("click",e=>{
+  const t=e.target.closest("[data-btab]"); if(t){B.tab=t.dataset.btab; renderBlend(); $("bScroll").scrollTop=0; return}
+  const a=e.target.closest("[data-act]"); if(!a) return;
+  if(a.dataset.act==="share"){ toast("Blend link copied"); return }
+  if(a.dataset.act==="analyze"){ $("bMsg").classList.remove("on"); analyzeBlend(); return }
+  if(a.dataset.act==="add"){
+    if(B.added){ toast("Sample link already added"); return }
+    B.added=true; $("bLink").value=$("bLink").value||"https://www.tiktok.com/@nightbites.dxb/video/…";
+    const p={m:"You",img:"neon-street",pf:"TikTok",title:"Neon Alley Ramen",st:"checking"}; B.posts.push(p);
+    bmsg("Post added. motif is checking it with Oriane."); renderBlend();
+    setTimeout(()=>{p.st="ready"; $("bLink").value=""; renderBlend()},1600);
+  }
+});
+
+/* parent control (for the guided buttons on the page) */
+window.addEventListener("message",e=>{
+  const d=e.data||{}; if(d.target!=="motif-demo") return;
+  if(d.cmd==="scene"){ const i=SCENES.findIndex(s=>s.id===d.id); if(i<0) return;
+    if(SCENES[i].mode==="screenshot"){ show("capture"); $("sheet").classList.add("on") } else { S.scene=i; renderScenes(); show("capture") } }
+  if(d.cmd==="show") show(d.screen);
+  if(d.cmd==="voice"){ show("home"); setTimeout(startVoice,250) }
+});
+
+renderScenes(); show("home");
+[...HOME.map(i=>i.img),"old-city","garden-cafe"].forEach(n=>{const im=new Image(); im.src=IMG(n)});
+SCENES.forEach(s=>{[s.img,...s.items.map(i=>i.img)].forEach(n=>{const im=new Image(); im.src=IMG(n)})});
+</script>
+</body>
+</html>

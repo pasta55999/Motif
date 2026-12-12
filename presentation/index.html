@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>motif — find the feeling, find the place</title>
+<meta name="description" content="motif turns a camera photo or screenshot into real creator-video recommendations for places with a similar visual mood." />
+<meta name="theme-color" content="#0E0D0C" />
+<link rel="icon" type="image/png" href="assets/favicon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg-dark:#0e0d0c;--bg-dark-elevated:#181614;--bg-light:#f6f2eb;--bg-light-card:#ece5da;
+  --ink-light:#f7f3ec;--ink-light-muted:rgba(247,243,236,.68);--ink-light-subtle:rgba(247,243,236,.44);
+  --ink-dark:#181613;--ink-dark-muted:rgba(24,22,19,.62);--accent:#c96a4b;--accent-hover:#d87859;--sage:#7f9480;
+  --hairline-dark:rgba(247,243,236,.13);--hairline-light:rgba(24,22,19,.1);
+  --serif:"Instrument Serif",Georgia,serif;--sans:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg-dark);color:var(--ink-light);font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img{display:block;max-width:100%}
+.wrap{max-width:1140px;margin:0 auto;padding:0 24px}
+.serif{font-family:var(--serif);font-weight:400}
+em{font-family:var(--serif);font-style:italic;color:var(--accent)}
+.eyebrow{font-size:11.5px;letter-spacing:.18em;text-transform:uppercase;font-weight:600;color:var(--accent)}
+h1,h2{font-family:var(--serif);font-weight:400;letter-spacing:-.01em}
+h1{font-size:clamp(46px,6.4vw,84px);line-height:1}
+h2{font-size:clamp(36px,4.4vw,56px);line-height:1.04;margin:12px 0 14px}
+.lead{font-size:18.5px;color:var(--ink-light-muted);max-width:56ch}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:13px 22px;border-radius:999px;font-weight:600;font-size:14.5px;text-decoration:none;transition:background .15s,transform .15s;border:0;cursor:pointer;font-family:inherit}
+.btn:hover{transform:translateY(-1px)}
+.btn-accent{background:var(--accent);color:var(--ink-light);box-shadow:0 10px 28px rgba(201,106,75,.3)}
+.btn-accent:hover{background:var(--accent-hover)}
+.btn-cream{background:var(--ink-light);color:#141210}
+.btn-ghost{border:1px solid var(--hairline-dark);color:var(--ink-light);background:rgba(247,243,236,.04)}
+.btn-ghost:hover{background:rgba(247,243,236,.09)}
+svg.i{width:17px;height:17px;flex:none}
+
+/* nav + repo */
+nav{position:sticky;top:0;z-index:40;background:rgba(14,13,12,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--hairline-dark)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;height:66px}
+.word{display:flex;align-items:center;gap:11px;text-decoration:none}
+.word img{height:24px}
+.word span{font-family:var(--serif);font-size:28px;line-height:1}
+.links{display:flex;align-items:center;gap:26px}
+.links a:not(.btn){font-size:14px;text-decoration:none;color:var(--ink-light-muted)}
+.links a:not(.btn):hover{color:var(--ink-light)}
+.links .btn{padding:9px 16px;font-size:13.5px}
+.repo{border-bottom:1px solid var(--hairline-dark);background:var(--bg-dark-elevated)}
+.repo .wrap{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-top:11px;padding-bottom:11px;font-size:13px;color:var(--ink-light-muted)}
+.repo .l{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.repo code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-light);font-size:13px}
+.repo .chip{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--hairline-dark)}
+.repo .chip.b{border-color:rgba(201,106,75,.5);color:var(--accent)}
+.repo a.go{color:var(--accent);font-weight:600;text-decoration:none}
+
+/* hero / problem */
+.hero{position:relative;overflow:hidden;padding:90px 0 40px}
+.hero:before{content:"";position:absolute;inset:-30% -20%;background:linear-gradient(125deg,transparent 30%,rgba(201,106,75,.16) 46%,rgba(214,150,96,.10) 52%,transparent 66%);pointer-events:none}
+.hero:after{content:"";position:absolute;left:0;right:0;bottom:0;height:140px;background:linear-gradient(to bottom,transparent,var(--bg-dark));pointer-events:none}
+.hero .grid{z-index:1;display:grid;grid-template-columns:1.25fr .75fr;gap:40px;align-items:center;position:relative}
+.hero .cta{display:flex;gap:12px;margin-top:30px;flex-wrap:wrap}
+.logo-tile{aspect-ratio:1;width:100%;max-width:380px;margin-left:auto;border-radius:44px;background:radial-gradient(circle at 50% 50%,#3a2416 0%,#1c120c 48%,#0e0907 100%);position:relative;overflow:hidden;display:grid;place-items:center;box-shadow:0 40px 90px rgba(0,0,0,.5),inset 0 0 0 1px rgba(247,243,236,.06)}
+.logo-tile:before{content:"";position:absolute;inset:-20%;background:linear-gradient(130deg,transparent 35%,rgba(214,150,96,.35) 50%,transparent 64%);animation:sheen 7s ease-in-out infinite alternate}
+@keyframes sheen{from{transform:translate(-8%,-8%)}to{transform:translate(8%,8%)}}
+.logo-tile img{width:62%;position:relative;filter:drop-shadow(0 12px 30px rgba(214,150,96,.35))}
+.tagline{position:absolute;bottom:22px;left:0;right:0;text-align:center;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-light-subtle)}
+
+.problem{padding:70px 0 100px;position:relative}
+.problem .intro{max-width:760px}
+.panels{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:46px}
+.panel{background:var(--bg-dark-elevated);border:1px solid var(--hairline-dark);border-radius:24px;padding:14px 14px 20px;display:flex;flex-direction:column}
+.stage{height:210px;border-radius:16px;background:#0b0a09;position:relative;overflow:hidden;margin-bottom:16px}
+.panel .n{font-size:11px;letter-spacing:.16em;color:var(--accent);font-weight:600;padding:0 6px}
+.panel h3{font-family:var(--serif);font-weight:400;font-size:27px;line-height:1.05;margin:6px 0 8px;padding:0 6px}
+.panel p{font-size:13.5px;color:var(--ink-light-muted);padding:0 6px}
+.panel .cost{margin-top:auto;padding:14px 6px 0;font-size:12px;color:var(--accent);font-weight:600}
+/* stage 1 */
+.roll{position:absolute;inset:12px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.roll i{background-size:cover;background-position:center;border-radius:4px;aspect-ratio:1;opacity:.85}
+.roll i:nth-child(3n){filter:grayscale(.4)}
+.counter{white-space:nowrap;gap:8px;position:absolute;left:12px;right:12px;bottom:12px;padding:8px 10px;border-radius:12px;background:rgba(14,13,12,.9);border:1px solid var(--hairline-dark);font-size:11.5px;display:flex;justify-content:space-between}
+.counter b{color:var(--accent)}
+/* stage 2 */
+.reel{position:absolute;left:50%;top:12px;transform:translateX(-50%);width:110px;height:186px;border-radius:14px;background:url(assets/img/sea-terrace.jpg) center/cover;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+.reel:after{content:"▶";position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.85);font-size:20px}
+.cm{position:absolute;font-size:11px;padding:6px 10px;border-radius:14px;background:var(--ink-light);color:var(--ink-dark);white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.4);animation:bob 4s ease-in-out infinite}
+.cm.a{top:24px;left:8px}.cm.b{top:84px;right:6px;animation-delay:.8s}.cm.c{bottom:22px;left:14px;animation-delay:1.6s;background:var(--accent);color:var(--ink-light)}
+@keyframes bob{50%{transform:translateY(-4px)}}
+/* stage 3 */
+.search{position:absolute;left:14px;right:14px;top:16px;height:38px;border-radius:999px;background:var(--ink-light);color:var(--ink-dark);font-size:12px;display:flex;align-items:center;padding:0 14px;gap:8px}
+.search .caret{width:1.5px;height:15px;background:var(--accent);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.results{position:absolute;left:14px;right:14px;top:66px;display:flex;flex-direction:column;gap:6px}
+.res{height:38px;border-radius:10px;background:#1d1a17;display:flex;align-items:center;gap:9px;padding:0 10px;font-size:11px;color:var(--ink-light-subtle)}
+.res i{width:24px;height:24px;border-radius:6px;background:#2b2622;flex:none}
+.res span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.res b{color:#b9a46a;font-weight:500;letter-spacing:1px}
+.mismatch{position:absolute;right:12px;bottom:12px;transform:rotate(-7deg);border:1.5px solid var(--accent);color:var(--accent);font-size:10.5px;font-weight:700;letter-spacing:.12em;padding:4px 8px;border-radius:7px;background:rgba(14,13,12,.85)}
+/* stage 4 */
+.map{position:absolute;inset:0;background:
+  linear-gradient(rgba(247,243,236,.05) 1px,transparent 1px) 0 0/26px 26px,
+  linear-gradient(90deg,rgba(247,243,236,.05) 1px,transparent 1px) 0 0/26px 26px,#0f0e0c}
+.road{position:absolute;left:-10%;top:58%;width:120%;height:10px;background:#1f1c19;transform:rotate(-14deg)}
+.you{position:absolute;left:22%;top:62%;width:14px;height:14px;border-radius:999px;background:var(--sage);box-shadow:0 0 0 7px rgba(127,148,128,.25)}
+.far{position:absolute;right:16%;top:16%;color:var(--accent)}
+.dash{position:absolute;left:25%;top:28%;width:52%;height:38%;border-top:1.5px dashed rgba(201,106,75,.6);border-right:1.5px dashed rgba(201,106,75,.6);border-radius:0 30px 0 0}
+.farlbl{position:absolute;right:10px;bottom:12px;left:10px;font-size:11px;padding:7px 10px;border-radius:12px;background:rgba(14,13,12,.9);border:1px solid var(--hairline-dark);display:flex;justify-content:space-between}
+
+/* bridge */
+.bridge{margin-top:70px;border-radius:28px;background:var(--bg-light);color:var(--ink-dark);padding:38px 34px}
+.bridge h3{font-family:var(--serif);font-weight:400;font-size:38px;line-height:1.05}
+.bridge h3 em{color:var(--accent)}
+.bridge .sub{color:var(--ink-dark-muted);margin-top:6px;font-size:15px}
+.flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1fr;gap:12px;align-items:stretch;margin-top:28px}
+.step{background:#fff;border:1px solid var(--hairline-light);border-radius:20px;padding:12px;display:flex;flex-direction:column}
+.step .vis{height:120px;border-radius:13px;overflow:hidden;position:relative;background:var(--bg-light-card)}
+.step b{display:block;font-size:14px;margin-top:12px}
+.step span{font-size:12.5px;color:var(--ink-dark-muted)}
+.arrow{align-self:center;color:var(--accent);font-family:var(--serif);font-size:30px}
+.vis.photo{background:url(assets/img/golden-dinner.jpg) center/cover}
+.vis.mood{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;background:var(--ink-dark);color:var(--ink-light)}
+.vis.mood .d{display:flex;gap:5px}.vis.mood .d i{width:12px;height:12px;border-radius:999px}
+.vis.mood .t{font-family:var(--serif);font-size:20px}
+.vis.mood .tg{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;padding:0 8px}
+.vis.mood .tg span{font-size:9.5px;padding:2px 7px;border-radius:999px;border:1px solid var(--hairline-dark);color:var(--ink-light-muted)}
+.vis.vids{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--ink-dark)}
+.vis.vids i{border-radius:9px;background-size:cover;background-position:center;position:relative}
+.vis.vids i:after{content:"▶";position:absolute;left:6px;bottom:4px;color:#fff;font-size:9px;font-style:normal}
+.vis.go{background:url(assets/img/sea-terrace.jpg) center/cover;display:flex;align-items:flex-end;padding:9px}
+.vis.go div{width:100%;height:32px;border-radius:999px;background:var(--accent);color:var(--ink-light);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;letter-spacing:.04em}
+
+/* demo */
+.demo{background:var(--bg-light);color:var(--ink-dark);padding:100px 0}
+.demo .grid{display:grid;grid-template-columns:auto 1fr;gap:70px;align-items:center}
+.demo .lead{color:var(--ink-dark-muted)}
+.device{width:330px;padding:12px;border-radius:52px;background:#0b0a09;box-shadow:0 0 0 1px rgba(24,22,19,.25),0 40px 80px rgba(24,22,19,.28),0 0 0 9px #1c1916 inset;position:relative}
+.device:before{content:"";position:absolute;top:22px;left:50%;transform:translateX(-50%);width:96px;height:27px;border-radius:20px;background:#000;z-index:3}
+.device .screen{width:306px;height:663px;border-radius:41px;overflow:hidden;background:var(--bg-dark);position:relative}
+.device iframe{width:393px;height:852px;border:0;transform:scale(.7786);transform-origin:0 0;display:block}
+.devcap{text-align:center;font-size:12px;color:var(--ink-dark-muted);margin-top:16px;max-width:330px}
+.now{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;padding:7px 13px;border-radius:999px;background:var(--bg-light-card);margin-top:6px}
+.now i{width:7px;height:7px;border-radius:999px;background:var(--accent)}
+.tries{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:26px 0 24px}
+.try{display:flex;gap:12px;align-items:center;text-align:left;padding:10px;border-radius:18px;background:#fff;border:1px solid var(--hairline-light);cursor:pointer;font-family:inherit;color:inherit;transition:border-color .15s,transform .15s}
+.try:hover{border-color:var(--accent);transform:translateY(-1px)}
+.try .th{width:52px;height:52px;border-radius:12px;background-size:cover;background-position:center;flex:none}
+.try b{display:block;font-size:13.5px}
+.try span{font-size:12px;color:var(--ink-dark-muted)}
+.howto{display:grid;gap:14px}
+.howto div{display:flex;gap:14px;align-items:flex-start}
+.howto .k{flex:none;width:30px;height:30px;border-radius:999px;background:var(--ink-dark);color:var(--ink-light);display:grid;place-items:center;font-size:13px;font-weight:600}
+.howto p{font-size:15px;color:var(--ink-dark)}
+.howto p small{display:block;color:var(--ink-dark-muted);font-size:13px}
+.note{margin-top:24px;font-size:13px;color:var(--ink-dark-muted);border-left:2px solid var(--accent);padding-left:12px}
+
+/* features */
+.features{padding:100px 0}
+.fgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:40px}
+.f{background:var(--bg-dark-elevated);border:1px solid var(--hairline-dark);border-radius:22px;padding:22px;transition:border-color .2s}
+.f:hover{border-color:rgba(201,106,75,.5)}
+.f .ic{width:42px;height:42px;border-radius:999px;border:1px solid var(--hairline-dark);display:grid;place-items:center;color:var(--accent);margin-bottom:18px}
+.f h3{font-family:var(--serif);font-weight:400;font-size:25px;line-height:1.08;margin-bottom:8px}
+.f p{font-size:13.5px;color:var(--ink-light-muted)}
+.f .lbl{display:inline-block;margin-top:14px;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-light-subtle)}
+.pipe{margin-top:56px;border:1px solid var(--hairline-dark);border-radius:26px;padding:30px;background:linear-gradient(180deg,rgba(201,106,75,.06),transparent)}
+.pipe h3{font-family:var(--serif);font-weight:400;font-size:32px}
+.pipe .sub{color:var(--ink-light-muted);font-size:14.5px;margin-top:4px}
+.pipeline{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:24px;counter-reset:p}
+.pipeline div{position:relative;padding:16px 14px;border-radius:16px;background:var(--bg-dark);border:1px solid var(--hairline-dark);font-size:13px;color:var(--ink-light-muted)}
+.pipeline div:before{counter-increment:p;content:"0" counter(p);display:block;font-size:11px;letter-spacing:.14em;color:var(--accent);margin-bottom:6px;font-weight:600}
+.pipeline b{display:block;color:var(--ink-light);font-weight:600;font-size:14px;margin-bottom:4px}
+.stack{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+.stack span{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--hairline-dark);color:var(--ink-light-muted)}
+
+
+footer{padding:60px 0 50px;border-top:1px solid var(--hairline-dark)}
+footer .wrap{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+footer p{color:var(--ink-light-subtle);font-size:13px}
+
+@media (max-width:980px){
+  .hero .grid,.demo .grid{grid-template-columns:1fr}
+  .logo-tile{margin:0 auto;max-width:300px}
+  .panels,.fgrid{grid-template-columns:1fr 1fr}
+  .flow{grid-template-columns:1fr 1fr}.arrow{display:none}
+  .pipeline{grid-template-columns:1fr 1fr}
+  .device{margin:0 auto}.devcap{margin:16px auto 0}
+  .links a:not(.btn){display:none}
+}
+@media (max-width:600px){
+  .panels,.fgrid,.tries,.pipeline{grid-template-columns:1fr}
+  .flow{grid-template-columns:1fr}
+  .device{transform:scale(.92);transform-origin:top center}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="gh" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5z"/></symbol>
+    <symbol id="cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 15.5A2 2 0 0 0 8.5 14.1L2.4 12.5a.5.5 0 0 1 0-1l6.1-1.6a2 2 0 0 0 1.4-1.4l1.6-6.1a.5.5 0 0 1 1 0l1.6 6.1a2 2 0 0 0 1.4 1.4l6.1 1.6a.5.5 0 0 1 0 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 0z"/></symbol>
+    <symbol id="film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 9h5M2 15h5M17 9h5M17 15h5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="swipe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7H3l3-3M3 7l3 3M16 17h5l-3-3M21 17l-3 3"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="graph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+    <symbol id="home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+  </defs>
+</svg>
+
+<nav>
+  <div class="wrap">
+    <a class="word" href="#top"><img src="assets/motif-mark.png" alt="" /><span>motif</span></a>
+    <div class="links">
+      <a href="#problem">Problem</a><a href="#demo">Demo</a><a href="#features">Features</a>
+      <a class="btn btn-ghost" href="https://github.com/pasta55999/Motif" target="_blank" rel="noopener"><svg class="i"><use href="#gh"/></svg>GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<div class="repo" id="top">
+  <div class="wrap">
+    <div class="l">
+      <svg class="i" style="color:var(--ink-light)"><use href="#gh"/></svg>
+      <code>pasta55999/Motif</code>
+      <span class="chip b">In development</span>
+      <span class="chip">React 19 · Vite</span><span class="chip">Convex</span><span class="chip">Gemini</span><span class="chip">Oriane</span><span class="chip">PWA</span>
+    </div>
+    <a class="go" href="https://github.com/pasta55999/Motif" target="_blank" rel="noopener">View the repository →</a>
+  </div>
+</div>
+
+<!-- HERO -->
+<header class="hero">
+  <div class="wrap grid">
+    <div>
+      <span class="eyebrow">Travel recommendations from a feeling</span>
+      <h1 style="margin-top:16px">You saved the feeling.<br/><em>You lost the place.</em></h1>
+      <p class="lead" style="margin-top:22px">motif turns a camera photo or a screenshot into real creator-video recommendations for places with the same visual mood — and tells you how to get there.</p>
+      <div class="cta">
+        <a class="btn btn-accent" href="#demo"><svg class="i"><use href="#phone"/></svg>Try the app</a>
+        <a class="btn btn-ghost" href="https://github.com/pasta55999/Motif" target="_blank" rel="noopener"><svg class="i"><use href="#gh"/></svg>Read the code</a>
+      </div>
+    </div>
+    <div class="logo-tile"><img src="assets/motif-mark.png" alt="motif logo" /><span class="tagline">Find the feeling. Find the place.</span></div>
+  </div>
+</header>
+
+<!-- PROBLEM -->
+<section class="problem" id="problem">
+  <div class="wrap">
+    <div class="intro">
+      <span class="eyebrow">01 · The problem</span>
+      <h2>Travel inspiration is a <em>mood</em>.<br/>Travel search wants a <em>keyword</em>.</h2>
+      <p class="lead">You see a golden terrace in a reel, a neon alley in a friend's story, whitewashed stairs on a feed. You screenshot it. Then it disappears into your camera roll, because no search box understands “that feeling”.</p>
+    </div>
+
+    <div class="panels">
+      <div class="panel">
+        <div class="stage">
+          <div class="roll" id="roll"></div>
+          <div class="counter"><span>Saved places</span><b>2,914 · 0 visited</b></div>
+        </div>
+        <span class="n">01</span>
+        <h3>The screenshot graveyard</h3>
+        <p>Every beautiful place you save sits between receipts and memes. No name, no location, no plan.</p>
+        <span class="cost">Saved ≠ visited</span>
+      </div>
+      <div class="panel">
+        <div class="stage">
+          <div class="reel"></div>
+          <div class="cm a">where is this??</div>
+          <div class="cm b">location pls</div>
+          <div class="cm c">creator never replied</div>
+        </div>
+        <span class="n">02</span>
+        <h3>“Where is this?”</h3>
+        <p>The best spots live in creator videos, but the venue is buried in a caption, a voiceover or nowhere at all.</p>
+        <span class="cost">The answer is inside the video</span>
+      </div>
+      <div class="panel">
+        <div class="stage">
+          <div class="search"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="flex:none"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span style="white-space:nowrap;overflow:hidden">that warm candlelit dinner vibe</span><span class="caret"></span></div>
+          <div class="results">
+            <div class="res"><i></i><span>Top 10 restaurants</span><b>★★★★</b></div>
+            <div class="res"><i></i><span>Best fine dining list</span><b>★★★★</b></div>
+            <div class="res"><i></i><span>Near me · open now</span><b>★★★</b></div>
+          </div>
+          <div class="mismatch">NOT THE VIBE</div>
+        </div>
+        <span class="n">03</span>
+        <h3>Search can't read a mood</h3>
+        <p>Maps and review sites need a name or a category. Light, texture and atmosphere don't fit in a search box.</p>
+        <span class="cost">Keywords lose the feeling</span>
+      </div>
+      <div class="panel">
+        <div class="stage">
+          <div class="map"></div><div class="road"></div>
+          <div class="dash"></div><div class="you"></div>
+          <svg class="far" width="26" height="26"><use href="#pin"/></svg>
+          <div class="farlbl"><span>“Top pick for you”</span><b style="color:var(--accent)">48 km · AED 900</b></div>
+        </div>
+        <span class="n">04</span>
+        <h3>One list for everyone</h3>
+        <p>Generic recommendations ignore who you're with, how far you'll go and what you want to spend.</p>
+        <span class="cost">Right vibe, wrong for you</span>
+      </div>
+    </div>
+
+    <div class="bridge">
+      <h3>motif goes from <em>feeling</em> to <em>place</em> in one tap.</h3>
+      <p class="sub">Show it a photo or a screenshot. It reads the mood, finds real creator videos of places that feel the same, and ranks them for you.</p>
+      <div class="flow">
+        <div class="step"><div class="vis photo"></div><b>1 · Show a feeling</b><span>Shoot it live or import a saved screenshot.</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="vis mood"><div class="d"><i style="background:#c98a3e"></i><i style="background:#3a2416"></i><i style="background:#efe2cc"></i></div><div class="t">Candlelit golden supper</div><div class="tg"><span>warm</span><span>intimate</span><span>unhurried</span></div></div><b>2 · motif reads the mood</b><span>Light, palette, setting and atmosphere tags.</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="vis vids"><i style="background-image:url(assets/img/sea-terrace.jpg)"></i><i style="background-image:url(assets/img/spice-table.jpg)"></i><i style="background-image:url(assets/img/garden-cafe.jpg)"></i></div><b>3 · Real creator videos</b><span>Visually similar places, with what the creator said.</span></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="vis go"><div>➤ GO</div></div><b>4 · Go, or save it</b><span>Distance, rough travel time, and directions.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DEMO -->
+<section class="demo" id="demo">
+  <div class="wrap grid">
+    <div>
+      <div class="device"><div class="screen"><iframe id="phoneFrame" src="app/index.html" title="motif interactive preview" ></iframe></div></div>
+      <p class="devcap">Interactive preview built from motif's real screens. It runs on sample places, not live Oriane results.</p>
+    </div>
+    <div>
+      <span class="eyebrow">02 · The app</span>
+      <h2>Show motif a feeling.</h2>
+      <p class="lead">motif opens on places picked for you, in your city, each backed by a creator's video. Steer them with a mood or your voice, point the camera at a feeling, or blend your saves with friends' to plan a night out.</p>
+      <div class="now"><i></i><span id="nowLbl">Now showing: Home</span></div>
+      <div class="tries">
+        <button class="try" data-screen="home"><span class="th" style="background-image:url(assets/img/skyline.jpg)"></span><span><b>Home · For you</b><span>Mood chips, cards and map</span></span></button>
+        <button class="try" data-cmd="voice"><span class="th" style="background:linear-gradient(145deg,#c96a4b,#89503d);display:grid;place-items:center;color:#f7f3ec"><svg class="i" style="width:22px;height:22px"><use href="#mic"/></svg></span><span><b>Talk to motif</b><span>Steer places by voice</span></span></button>
+        <button class="try" data-scene="neon"><span class="th" style="background-image:url(assets/img/neon-lantern.jpg)"></span><span><b>Late-night neon</b><span>Vibe-Shutter · photo</span></span></button>
+        <button class="try" data-scene="dinner"><span class="th" style="background-image:url(assets/img/golden-dinner.jpg)"></span><span><b>Candlelit dinner reel</b><span>Screenshot-as-Intent</span></span></button>
+        <button class="try" data-screen="blend"><span class="th" style="background-image:url(assets/img/sunset-beach.jpg)"></span><span><b>Blend with friends</b><span>Overlap and itinerary</span></span></button>
+        <button class="try" data-screen="taste"><span class="th" style="background:var(--bg-light-card);display:grid;place-items:center;color:var(--accent)"><svg class="i" style="width:22px;height:22px"><use href="#graph"/></svg></span><span><b>Open Taste Graph</b><span>What motif has learned</span></span></button>
+      </div>
+      <div class="howto">
+        <div><span class="k">1</span><p>Start on Home<small>Tap a mood chip, turn on GPS for distances, or tap a pin on the map. Open any card for the creator video.</small></p></div>
+        <div><span class="k">2</span><p>Talk to motif<small>Tap the coral mic and ask for a feeling. The places on screen update while it answers.</small></p></div>
+        <div><span class="k">3</span><p>Capture a feeling<small>Press the camera in the dock, pick a scene, press it again. Or import a screenshot.</small></p></div>
+        <div><span class="k">4</span><p>Blend with friends<small>Pool the posts your group saved, see where your tastes overlap, then get an itinerary.</small></p></div>
+      </div>
+      <p class="note">The real app sends photos to Gemini and Oriane, ranks results in Convex and talks through an ElevenLabs voice agent. This page can't hold those API keys, so the phone uses motif's real screens and copy with sample places, creators and a scripted voice conversation.</p>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section class="features" id="features">
+  <div class="wrap">
+    <span class="eyebrow">03 · Features</span>
+    <h2>Built around how people <em>actually</em> find places.</h2>
+    <p class="lead">Everything below is in the current build.</p>
+    <div class="fgrid">
+      <div class="f"><div class="ic"><svg class="i"><use href="#home"/></svg></div><h3>Home, made for you</h3><p>A “For you” carousel of creator-backed places in your city, with the reason each one was picked. Mood chips steer it in one tap.</p><span class="lbl">Personal recommendations</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#pin"/></svg></div><h3>Around you</h3><p>Recommendations, saved places and you on one map, with distances once GPS is on. Approximate areas are marked “≈”.</p><span class="lbl">Leaflet map</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#mic"/></svg></div><h3>Talk to motif</h3><p>Say the feeling you're after. The voice agent steers the places on screen and never invents a venue, price or opening hour.</p><span class="lbl">ElevenLabs voice</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#users"/></svg></div><h3>Blend with friends</h3><p>Pool the posts your group saved. motif shows the shared signals, pairwise overlap and an itinerary built only from those places.</p><span class="lbl">Group planning</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#cam"/></svg></div><h3>Vibe-Shutter</h3><p>Point the camera at a light, a dish or a street. motif reads the atmosphere, not the objects.</p><span class="lbl">Camera capture</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#spark"/></svg></div><h3>Screenshot-as-Intent</h3><p>Import, paste or drop an Instagram or TikTok screenshot. motif finds that venue, or the closest match.</p><span class="lbl">Upload · paste · drag</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#film"/></svg></div><h3>Cinematic discovery</h3><p>Full-screen creator videos with the venue, area, distance and travel time. Play them inline.</p><span class="lbl">Video-first results</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#check"/></svg></div><h3>Honest labels</h3><p>“Named in the creator's video” versus “Visual match · venue unconfirmed”. Prices appear only when a creator states them.</p><span class="lbl">Grounded, never invented</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#swipe"/></svg></div><h3>Swipe to steer</h3><p>Left for closer and lower spend, right for more adventurous, X for “not for me”. Results re-order straight away.</p><span class="lbl">Feedback, not forms</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#graph"/></svg></div><h3>Taste Graph</h3><p>Learns your moods, lighting, budget, distance, company and adventurousness from what you capture, save and visit.</p><span class="lbl">Personal ranking</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#book"/></svg></div><h3>Saved, with nearby</h3><p>A visual memory of places and feelings. Saved spots near you are flagged while the app is open.</p><span class="lbl">Revisit anytime</span></div>
+      <div class="f"><div class="ic"><svg class="i"><use href="#phone"/></svg></div><h3>Share straight in</h3><p>An installable PWA. On Android, share a screenshot from any app directly to motif.</p><span class="lbl">Android share target</span></div>
+    </div>
+
+    <div class="pipe">
+      <h3>What happens after the shutter</h3>
+      <p class="sub">API keys stay on the server, in Convex environment variables.</p>
+      <div class="pipeline">
+        <div><b>Read the mood</b>Gemini returns a headline, lighting, setting, palette and mood tags.</div>
+        <div><b>Upload in parallel</b>The same image goes to Oriane as an asset while vision runs.</div>
+        <div><b>Visual search</b>Oriane visual similarity, narrowed by country, then city captions, then global.</div>
+        <div><b>Ground the facts</b>Gemini pulls venue, price and the creator's insight only from caption, transcript or on-screen text.</div>
+        <div><b>Rank for you</b>Convex scores matches with your Taste Graph and caches searches for 6 hours.</div>
+      </div>
+      <div class="stack"><span>React 19</span><span>Vite 6</span><span>TypeScript</span><span>Convex</span><span>Gemini</span><span>Oriane</span><span>ElevenLabs</span><span>Leaflet</span><span>lucide-react</span><span>PWA + service worker</span></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="word" href="#top"><img src="assets/motif-mark.png" alt="" /><span>motif</span></a>
+    <p>Find the feeling. Find the place.</p>
+    <a class="btn btn-ghost" href="https://github.com/pasta55999/Motif" target="_blank" rel="noopener"><svg class="i"><use href="#gh"/></svg>pasta55999/Motif</a>
+  </div>
+</footer>
+
+<script>
+const imgs=["golden-dinner","neon-street","palm-beach","latte","skyline","white-stairs","spice-table","marina","paris-dusk","sea-terrace","old-city","temple-lake","cafe-sign","sunset-beach","warm-hall","pool-deck"];
+document.getElementById("roll").innerHTML=imgs.map(n=>`<i style="background-image:url(assets/img/${n}.jpg)"></i>`).join("");
+const phone=document.getElementById("phoneFrame");
+const send=m=>phone.contentWindow.postMessage({target:"motif-demo",...m},"*");
+document.querySelectorAll(".try").forEach(b=>b.addEventListener("click",()=>{
+  if(b.dataset.scene) send({cmd:"scene",id:b.dataset.scene});
+  else if(b.dataset.cmd) send({cmd:b.dataset.cmd}); else send({cmd:"show",screen:b.dataset.screen});
+}));
+const LBL={home:"Home",blend:"Blend with friends",capture:"the camera",processing:"reading the mood",discovery:"creator-video discovery",saved:"your Saved collection",taste:"the Taste Graph"};
+window.addEventListener("message",e=>{const d=e.data||{}; if(d.source!=="motif-demo") return;
+  if(d.type==="screen") document.getElementById("nowLbl").textContent="Now showing: "+(LBL[d.screen]||d.screen);
+});
+</script>
+</body>
+</html>
